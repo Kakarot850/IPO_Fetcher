@@ -1,9 +1,13 @@
 /**
  * Telegram HTML message templates. Every dynamic value goes through escapeHtml().
  * Countdowns are computed from `now` at render time, never stored.
+ *
+ * Layout: the company name is the headline (bold, upper-case: Telegram has no font sizes),
+ * GMP and the closing date are bold, and secondary data (issue size, etc.) lives only in the
+ * "📊 Details" view.
  */
 import type { IpoView } from '../domain/types';
-import { formatCloseCountdown, formatOpenCountdown } from './countdown';
+import { formatCloseCountdown, formatDuration, formatOpenCountdown } from './countdown';
 import {
   escapeHtml,
   formatCrore,
@@ -13,7 +17,7 @@ import {
   formatSignedPct,
   formatSignedRupees,
 } from './html';
-import { formatIstDate, formatIstTime } from './time';
+import { formatIstDate, formatIstTime, sameIstDay } from './time';
 
 export const TELEGRAM_MAX_LENGTH = 4096;
 export const DISCLAIMER = '<i>GMP is unofficial grey-market data, not investment advice.</i>';
@@ -24,7 +28,11 @@ export interface CardEntry {
 }
 
 const fire = (highlight: boolean) => (highlight ? '🔥 ' : '');
-const name = (ipo: IpoView) => `<b>${escapeHtml(ipo.companyName)}</b>`;
+
+/** Headline: bold, upper-case company name (with 🔥 when it meets the group threshold). */
+export function ipoTitle(ipo: Pick<IpoView, 'companyName'>, highlight = false): string {
+  return `${fire(highlight)}<b>${escapeHtml(ipo.companyName.toUpperCase())}</b>`;
+}
 
 export function priceBandText(ipo: Pick<IpoView, 'priceBandMin' | 'priceBandMax'>): string {
   const { priceBandMin: min, priceBandMax: max } = ipo;
@@ -36,6 +44,19 @@ export function priceBandText(ipo: Pick<IpoView, 'priceBandMin' | 'priceBandMax'
 export function gmpText(ipo: Pick<IpoView, 'gmpAmount' | 'gmpPercentage'>): string {
   if (ipo.gmpAmount == null) return 'Not yet available';
   return `${formatRupees(ipo.gmpAmount)} (${formatPct(ipo.gmpPercentage)})`;
+}
+
+/** `📈 <b>GMP ₹40 (23.3%)</b> · ₹3,480/lot` */
+export function gmpHeadline(ipo: Pick<IpoView, 'gmpAmount' | 'gmpPercentage' | 'estimatedLotProfit'>): string {
+  const profit = ipo.estimatedLotProfit != null ? ` · ${formatRupees(ipo.estimatedLotProfit, 0)}/lot` : '';
+  return `📈 <b>GMP ${gmpText(ipo)}</b>${profit}`;
+}
+
+/** `🔚 <b>Closes Thu, 3 Dec, 5:00 PM</b>` (IST) */
+export function closeHeadline(ipo: Pick<IpoView, 'closeDate'>, now?: Date): string {
+  if (!ipo.closeDate) return '🔚 <b>Closes: TBA</b>';
+  const day = now && sameIstDay(ipo.closeDate, now) ? 'today' : formatIstDate(ipo.closeDate);
+  return `🔚 <b>Closes ${day}, ${formatIstTime(ipo.closeDate)}</b>`;
 }
 
 /** Day-over-day GMP change, e.g. `+₹15 / +3.2%` (percentage points of the upper price band). */
@@ -51,52 +72,51 @@ export function subscriptionText(ipo: Pick<IpoView, 'subQib' | 'subNii' | 'subRe
   return `QIB ${formatMultiple(ipo.subQib)} · NII ${formatMultiple(ipo.subNii)} · Retail ${formatMultiple(ipo.subRetail)} · Total ${formatMultiple(ipo.subTotal)}`;
 }
 
-function datesLine(ipo: IpoView): string {
-  const open = ipo.openDate ? formatIstDate(ipo.openDate) : 'TBA';
-  const close = ipo.closeDate ? `${formatIstDate(ipo.closeDate)} (${formatIstTime(ipo.closeDate)} IST)` : 'TBA';
-  return `🗓 Open: ${open} · Close: ${close}`;
+/** `💰 ₹163 – ₹172 · Lot 87 · Min ₹14,964` */
+function priceLine(ipo: IpoView): string {
+  const lot = ipo.lotSize != null ? `Lot ${ipo.lotSize}` : 'Lot TBA';
+  const min = ipo.minRetailInvestment != null ? ` · Min ${formatRupees(ipo.minRetailInvestment, 0)}` : '';
+  return `💰 ${priceBandText(ipo)} · ${lot}${min}`;
 }
 
-function countdownLine(ipo: IpoView, now: Date): string {
-  if (ipo.status === 'UPCOMING') {
-    return `${formatOpenCountdown(ipo.openDate, now)}\n${formatCloseCountdown(ipo.closeDate, now)}`;
-  }
-  return formatCloseCountdown(ipo.closeDate, now);
-}
-
-/** Core multi-line IPO card body shared by alerts and /open. */
+/** Core IPO card body shared by alerts and /open. */
 export function ipoCardBody(ipo: IpoView, now: Date): string {
-  const lines = [
-    `💰 Price band: ${priceBandText(ipo)}`,
-    `📦 Lot: ${ipo.lotSize != null ? `${ipo.lotSize} shares` : 'TBA'} · Min retail: ${formatRupees(ipo.minRetailInvestment, 0)}`,
-    `🏦 Issue size: ${formatCrore(ipo.issueSizeCr)}`,
-    `📈 GMP: ${gmpText(ipo)}`,
-  ];
+  const lines = [gmpHeadline(ipo)];
   const delta = gmpDeltaText(ipo);
-  if (delta) lines.push(`    ${delta}`);
-  lines.push(`💵 Est. profit/lot: ${formatRupees(ipo.estimatedLotProfit, 0)}`);
+  if (delta) lines.push(`      ${delta}`);
+  lines.push(priceLine(ipo));
   const sub = subscriptionText(ipo);
-  if (sub) lines.push(`📊 Subscription: ${sub}`);
-  lines.push(datesLine(ipo), countdownLine(ipo, now));
+  if (sub) lines.push(`📊 ${sub}`);
+  if (ipo.status === 'UPCOMING') {
+    lines.push(`🗓 Opens ${ipo.openDate ? formatIstDate(ipo.openDate) : 'TBA'}`, closeHeadline(ipo, now));
+    lines.push(formatOpenCountdown(ipo.openDate, now));
+  } else {
+    lines.push(closeHeadline(ipo, now), formatCloseCountdown(ipo.closeDate, now));
+  }
   return lines.join('\n');
 }
 
 export function newIpoAlert(entry: CardEntry, now: Date): string {
-  return `🆕 <b>New Mainboard IPO announced</b>\n${fire(entry.highlight)}${name(entry.ipo)}\n\n${ipoCardBody(entry.ipo, now)}`;
+  return `🆕 <i>New Mainboard IPO</i>\n${ipoTitle(entry.ipo, entry.highlight)}\n\n${ipoCardBody(entry.ipo, now)}`;
 }
 
 export function ipoOpenAlert(entry: CardEntry, now: Date): string {
-  return `🟢 <b>Mainboard IPO now open</b>\n${fire(entry.highlight)}${name(entry.ipo)}\n\n${ipoCardBody(entry.ipo, now)}`;
+  return `🟢 <i>Now open for bidding</i>\n${ipoTitle(entry.ipo, entry.highlight)}\n\n${ipoCardBody(entry.ipo, now)}`;
 }
 
 export function ipoCard(entry: CardEntry, now: Date): string {
-  return `${fire(entry.highlight)}${name(entry.ipo)}\n${ipoCardBody(entry.ipo, now)}`;
+  return `${ipoTitle(entry.ipo, entry.highlight)}\n${ipoCardBody(entry.ipo, now)}`;
 }
 
-/** Expanded view for the "📊 Details & Subscription" button. */
+/** Expanded view for the "📊 Details & Subscription" button (the only place with issue size). */
 export function ipoDetails(ipo: IpoView, now: Date): string {
   const lines = [
-    `📊 <b>${escapeHtml(ipo.companyName)}</b> — details`,
+    `📊 <i>Details</i>`,
+    ipoTitle(ipo),
+    '',
+    gmpHeadline(ipo),
+    closeHeadline(ipo, now),
+    formatCloseCountdown(ipo.closeDate, now),
     '',
     `<b>Subscription (x times)</b>`,
     `• QIB: ${formatMultiple(ipo.subQib)}`,
@@ -109,15 +129,11 @@ export function ipoDetails(ipo: IpoView, now: Date): string {
     `• Lot size: ${ipo.lotSize ?? 'TBA'} shares`,
     `• Min retail investment: ${formatRupees(ipo.minRetailInvestment, 0)}`,
     `• Issue size: ${formatCrore(ipo.issueSizeCr)}`,
-    `• GMP: ${gmpText(ipo)}`,
-    `• Est. profit/lot: ${formatRupees(ipo.estimatedLotProfit, 0)}`,
     '',
     `<b>Timeline (IST)</b>`,
     `• Open: ${ipo.openDate ? formatIstDate(ipo.openDate) : 'TBA'}`,
-    `• Close: ${ipo.closeDate ? `${formatIstDate(ipo.closeDate)}, ${formatIstTime(ipo.closeDate)}` : 'TBA'}`,
     `• Allotment: ${ipo.allotmentDate ? formatIstDate(ipo.allotmentDate) : 'TBA'}`,
     `• Listing: ${ipo.listingDate ? formatIstDate(ipo.listingDate) : 'TBA'}`,
-    formatCloseCountdown(ipo.closeDate, now),
     '',
     `<b>Registrar</b>: ${registrarText(ipo)}`,
   ];
@@ -133,13 +149,17 @@ export type DigestSlot = 'MORNING' | 'EVENING';
 
 function digestLine(entry: CardEntry, now: Date): string {
   const { ipo } = entry;
-  const lines = [`${fire(entry.highlight)}${name(ipo)}`];
-  lines.push(`   GMP ${gmpText(ipo)} · Lot profit ${formatRupees(ipo.estimatedLotProfit, 0)}`);
+  const lines = [ipoTitle(ipo, entry.highlight), `   ${gmpHeadline(ipo)}`];
   const delta = gmpDeltaText(ipo);
   if (delta) lines.push(`   ${delta}`);
   const sub = subscriptionText(ipo);
   if (sub) lines.push(`   📊 ${sub}`);
-  lines.push(`   ${ipo.status === 'UPCOMING' ? formatOpenCountdown(ipo.openDate, now) : formatCloseCountdown(ipo.closeDate, now)}`);
+  if (ipo.status === 'UPCOMING') {
+    lines.push(`   🗓 Opens ${ipo.openDate ? formatIstDate(ipo.openDate) : 'TBA'}`, `   ${closeHeadline(ipo, now)}`);
+  } else {
+    const left = ipo.closeDate && ipo.closeDate > now ? ` · ⏳ ${formatDuration(ipo.closeDate.getTime() - now.getTime())} left` : '';
+    lines.push(`   ${closeHeadline(ipo, now)}${left}`);
+  }
   return lines.join('\n');
 }
 
@@ -149,8 +169,8 @@ export function dailyDigest(entries: CardEntry[], now: Date, slot: DigestSlot): 
   const upcoming = entries.filter((e) => e.ipo.status === 'UPCOMING');
   const title = slot === 'MORNING' ? '🌅 Morning' : '🌆 Evening';
   const parts = [`${title} <b>GMP &amp; Trend Digest</b> — ${formatIstDate(now)}`];
-  if (open.length) parts.push(`\n🟢 <b>Open now</b>\n${open.map((e) => digestLine(e, now)).join('\n\n')}`);
-  if (upcoming.length) parts.push(`\n🗓 <b>Upcoming</b>\n${upcoming.map((e) => digestLine(e, now)).join('\n\n')}`);
+  if (open.length) parts.push(`\n🟢 <i>Open now</i>\n\n${open.map((e) => digestLine(e, now)).join('\n\n')}`);
+  if (upcoming.length) parts.push(`\n🗓 <i>Upcoming</i>\n\n${upcoming.map((e) => digestLine(e, now)).join('\n\n')}`);
   if (!open.length && !upcoming.length) parts.push('\nNo open or upcoming Mainboard IPOs right now.');
   parts.push(`\n${DISCLAIMER}`);
   return truncateMessage(parts.join('\n'));
@@ -162,12 +182,14 @@ export function closingUrgencyPing(entry: CardEntry, now: Date): string {
   const { ipo } = entry;
   const close = ipo.closeDate ? formatIstTime(ipo.closeDate) : '5:00 PM';
   const lines = [
-    `🚨 <b>Closing today:</b> ${fire(entry.highlight)}${name(ipo)}`,
-    `${formatCloseCountdown(ipo.closeDate, now)} (${close} IST)`,
+    `🚨 <i>Closing today</i>`,
+    ipoTitle(ipo, entry.highlight),
     '',
-    `📊 Live demand: ${subscriptionText(ipo) ?? 'not yet reported'}`,
-    `📈 GMP: ${gmpText(ipo)} · Lot profit ${formatRupees(ipo.estimatedLotProfit, 0)}`,
-    `💰 ${priceBandText(ipo)} × ${ipo.lotSize ?? '?'} shares = ${formatRupees(ipo.minRetailInvestment, 0)} min`,
+    closeHeadline(ipo, now),
+    formatCloseCountdown(ipo.closeDate, now),
+    gmpHeadline(ipo),
+    `📊 ${subscriptionText(ipo) ?? 'Subscription not yet reported'}`,
+    priceLine(ipo),
     '',
     `⚠️ <b>Retail applicants:</b> approve your UPI mandate in your UPI app before <b>${close} IST today</b>, or the bid will not go through.`,
   ];
@@ -176,30 +198,27 @@ export function closingUrgencyPing(entry: CardEntry, now: Date): string {
 
 export function allotmentAlert(entry: CardEntry): string {
   const { ipo } = entry;
-  const lines = [
-    `📬 <b>Allotment status is live:</b> ${fire(entry.highlight)}${name(ipo)}`,
-    '',
-    `🏢 Registrar: ${registrarText(ipo)}`,
-  ];
+  const lines = [`📬 <i>Allotment status is live</i>`, ipoTitle(ipo, entry.highlight), '', `🏢 Registrar: ${registrarText(ipo)}`];
   if (ipo.registrarUrl) lines.push(`👉 <a href="${escapeHtml(ipo.registrarUrl)}">Check your allotment here</a> (PAN or application no.)`);
   else lines.push('👉 Check the registrar website or your broker app with your PAN.');
-  if (ipo.listingDate) lines.push(`📅 Listing: ${formatIstDate(ipo.listingDate)} (~10:00 AM IST)`);
-  lines.push(`📈 Last GMP: ${gmpText(ipo)}`);
+  if (ipo.listingDate) lines.push(`📅 Listing: <b>${formatIstDate(ipo.listingDate)}</b> (~10:00 AM IST)`);
+  lines.push(`📈 Last GMP: <b>${gmpText(ipo)}</b>`);
   return lines.join('\n');
 }
 
 export function listingAlert(entry: CardEntry): string {
   const { ipo } = entry;
-  const lines = [`🔔 <b>Listing day:</b> ${fire(entry.highlight)}${name(ipo)}`, ''];
-  lines.push(`💰 Issue price: ${formatRupees(ipo.priceBandMax)} · Listed at: ${formatRupees(ipo.listingPrice)}`);
+  const lines = [`🔔 <i>Listing day</i>`, ipoTitle(ipo, entry.highlight), ''];
+  lines.push(`💰 Issue price: ${formatRupees(ipo.priceBandMax)} · Listed at: <b>${formatRupees(ipo.listingPrice)}</b>`);
   const gain = ipo.actualListingGainPct;
   if (gain != null) {
-    const lotGain = ipo.listingPrice != null && ipo.priceBandMax != null && ipo.lotSize != null
-      ? (ipo.listingPrice - ipo.priceBandMax) * ipo.lotSize
-      : null;
+    const lotGain =
+      ipo.listingPrice != null && ipo.priceBandMax != null && ipo.lotSize != null
+        ? (ipo.listingPrice - ipo.priceBandMax) * ipo.lotSize
+        : null;
     lines.push(`${gain >= 0 ? '🟢' : '🔴'} Listing gain: <b>${formatSignedPct(gain)}</b> (${formatSignedRupees(lotGain)}/lot)`);
   }
-  lines.push(`🔮 Final GMP estimate: ${ipo.gmpPercentage != null ? formatSignedPct(ipo.gmpPercentage) : '—'}`);
+  lines.push(`🔮 Final GMP estimate: <b>${ipo.gmpPercentage != null ? formatSignedPct(ipo.gmpPercentage) : '—'}</b>`);
   if (gain != null && ipo.gmpPercentage != null) {
     // Compare the same 1-dp figures the reader sees above.
     const diff = Number(gain.toFixed(1)) - Number(ipo.gmpPercentage.toFixed(1));
@@ -212,12 +231,15 @@ export function listingAlert(entry: CardEntry): string {
 
 export function reminderDm(ipo: IpoView, now: Date): string {
   return [
-    `⏰ <b>Reminder:</b> ${name(ipo)} closes soon`,
+    `⏰ <i>Reminder: closes soon</i>`,
+    ipoTitle(ipo),
+    '',
+    closeHeadline(ipo, now),
     formatCloseCountdown(ipo.closeDate, now),
-    `📈 GMP: ${gmpText(ipo)} · Lot profit ${formatRupees(ipo.estimatedLotProfit, 0)}`,
+    gmpHeadline(ipo),
     `📊 ${subscriptionText(ipo) ?? 'Subscription not yet reported'}`,
     '',
-    `⚠️ Approve your UPI mandate before ${ipo.closeDate ? formatIstTime(ipo.closeDate) : '5:00 PM'} IST.`,
+    `⚠️ Approve your UPI mandate before <b>${ipo.closeDate ? formatIstTime(ipo.closeDate) : '5:00 PM'} IST</b>.`,
   ].join('\n');
 }
 
@@ -234,10 +256,11 @@ export function upcomingList(entries: CardEntry[], now: Date): string {
   if (!entries.length) return '🗓 <b>Upcoming Mainboard IPOs</b>\n\nNo upcoming Mainboard IPOs announced yet.';
   const items = entries.map(({ ipo, highlight }) =>
     [
-      `${fire(highlight)}${name(ipo)}`,
-      `   💰 ${priceBandText(ipo)} · Lot ${ipo.lotSize ?? 'TBA'} · ${formatCrore(ipo.issueSizeCr)}`,
-      `   📈 GMP ${gmpText(ipo)}`,
-      `   ${formatOpenCountdown(ipo.openDate, now)} (${ipo.openDate ? formatIstDate(ipo.openDate) : 'TBA'})`,
+      ipoTitle(ipo, highlight),
+      `   ${gmpHeadline(ipo)}`,
+      `   ${priceLine(ipo)}`,
+      `   🗓 Opens ${ipo.openDate ? formatIstDate(ipo.openDate) : 'TBA'} · ${formatOpenCountdown(ipo.openDate, now).replace(/^🗓 /, '')}`,
+      `   ${closeHeadline(ipo, now)}`,
     ].join('\n'),
   );
   return truncateMessage(`🗓 <b>Upcoming Mainboard IPOs</b> (${entries.length})\n\n${items.join('\n\n')}`);
@@ -250,9 +273,10 @@ export function gmpLeaderboard(entries: CardEntry[]): string {
   const rows = ranked.map(({ ipo, highlight }, i) => {
     const rank = medals[i] ?? `${i + 1}.`;
     const status = ipo.status === 'OPEN' ? '🟢' : '🗓';
-    return `${rank} ${fire(highlight)}${name(ipo)} ${status}\n     ${formatPct(ipo.gmpPercentage)} · ${formatRupees(ipo.gmpAmount)} · ${formatRupees(ipo.estimatedLotProfit, 0)}/lot`;
+    const close = ipo.closeDate ? ` · closes <b>${formatIstDate(ipo.closeDate)}</b>` : '';
+    return `${rank} ${ipoTitle(ipo, highlight)} ${status}\n     <b>${formatPct(ipo.gmpPercentage)}</b> · ${formatRupees(ipo.gmpAmount)} · ${formatRupees(ipo.estimatedLotProfit, 0)}/lot${close}`;
   });
-  return truncateMessage(`🏆 <b>GMP Leaderboard</b> (Mainboard, est. listing gain)\n\n${rows.join('\n')}\n\n🟢 open · 🗓 upcoming\n${DISCLAIMER}`);
+  return truncateMessage(`🏆 <b>GMP Leaderboard</b> (Mainboard, est. listing gain)\n\n${rows.join('\n\n')}\n\n🟢 open · 🗓 upcoming\n${DISCLAIMER}`);
 }
 
 export function closedList(entries: CardEntry[]): string {
@@ -265,8 +289,9 @@ export function closedList(entries: CardEntry[]): string {
           ? 'Allotment out'
           : 'Awaiting allotment';
     const lines = [
-      `${fire(highlight)}${name(ipo)} — ${stage}`,
-      `   📊 Total sub ${formatMultiple(ipo.subTotal)} · GMP ${gmpText(ipo)}`,
+      ipoTitle(ipo, highlight),
+      `   ${stage}`,
+      `   📈 <b>GMP ${gmpText(ipo)}</b> · Total sub ${formatMultiple(ipo.subTotal)}`,
       `   📅 Allotment ${ipo.allotmentDate ? formatIstDate(ipo.allotmentDate) : 'TBA'} · Listing ${ipo.listingDate ? formatIstDate(ipo.listingDate) : 'TBA'}`,
       `   🏢 ${registrarText(ipo)}`,
     ];

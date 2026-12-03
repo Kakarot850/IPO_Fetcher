@@ -31,6 +31,8 @@
 
 > Notes: IST is fixed UTC+05:30, so `src/services/time.ts` uses exact offset arithmetic (no tz database). Countdown rounds partial minutes up, switches ⏳→🚨 within 6h of close, shows `🔒 Closed` at/after the cut-off. Threshold: `minGainPct ≤ 0` = no filter; STRICT drops IPOs below the threshold or with unknown GMP; HIGHLIGHT badges qualifiers 🔥. Day-over-day change shows ₹ and percentage points of the upper band. Templates in `src/services/templates.ts`, all dynamic text escaped; messages truncated under 4096 chars on line boundaries. Verified: typecheck clean, 68 tests.
 
+> Update (2026-12-03): message layout tightened after first group test. Company name is the headline (bold, upper-case; Telegram has no font sizes), GMP and closing date are bold, issue size and duplicate countdowns removed from cards, lists and digests (issue size kept only in the 📊 Details view). 122 tests passing.
+
 ## Phase 4: Webhook Bot & Group UX (`grammy`)
 - [x] Configure `grammy` webhook handler (`POST /api/webhook`) with `X-Telegram-Bot-Api-Secret-Token` validation
 - [x] Implement group auto-registration (`my_chat_member`) and admin-only permission middleware

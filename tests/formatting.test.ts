@@ -77,8 +77,8 @@ describe('HTML escaping and number formatting', () => {
       ipoDetails(ipo, now),
       gmpLeaderboard([{ ipo, highlight: false }]),
     ]) {
-      expect(text).toContain('Evil &lt;b&gt;Corp&lt;/b&gt; &amp; Sons');
-      expect(text).not.toContain('<b>Corp</b>');
+      expect(text).toContain('EVIL &lt;B&gt;CORP&lt;/B&gt; &amp; SONS');
+      expect(text).not.toMatch(/<b>corp<\/b>/i);
     }
   });
 });
@@ -86,21 +86,25 @@ describe('HTML escaping and number formatting', () => {
 describe('templates', () => {
   const now = fromIst(2026, 12, 2, 10, 35);
 
-  it('new IPO alert shows band, lot, min retail, size, GMP %, lot profit, dates and countdown', () => {
+  it('new IPO alert: name headline, bold GMP and close date, band, lot, min retail, countdown', () => {
     const text = newIpoAlert({ ipo: makeIpo(), highlight: true }, now);
     for (const part of [
-      '🔥 <b>Deccan Rubber</b>',
-      '₹163 – ₹172',
-      '87 shares',
-      '₹14,964',
-      '₹125.16 Cr',
-      '₹40 (23.3%)',
-      '₹3,480',
-      'Close: Thu, 3 Dec (5:00 PM IST)',
+      '🔥 <b>DECCAN RUBBER</b>',
+      '📈 <b>GMP ₹40 (23.3%)</b> · ₹3,480/lot',
+      '💰 ₹163 – ₹172 · Lot 87 · Min ₹14,964',
+      '🔚 <b>Closes Thu, 3 Dec, 5:00 PM</b>',
       '⏳ Closes in: 1d 6h 25m',
     ]) {
       expect(text).toContain(part);
     }
+    expect(text).not.toContain('Issue size');
+    expect(text).not.toContain('₹125.16 Cr');
+  });
+
+  it('says "today" for the close date on closing day; details keep the issue size', () => {
+    const closingDay = fromIst(2026, 12, 3, 10);
+    expect(newIpoAlert({ ipo: makeIpo(), highlight: false }, closingDay)).toContain('🔚 <b>Closes today, 5:00 PM</b>');
+    expect(ipoDetails(makeIpo(), closingDay)).toContain('Issue size: ₹125.16 Cr');
   });
 
   it('shows day-over-day GMP change in rupees and points', () => {
@@ -119,7 +123,8 @@ describe('templates', () => {
       'EVENING',
     );
     expect(text.indexOf('Open now')).toBeLessThan(text.indexOf('Upcoming'));
-    expect(text).toContain('🔥 <b>Upco</b>');
+    expect(text).toContain('🔥 <b>UPCO</b>');
+    expect(text).toContain('🔚 <b>Closes today, 5:00 PM</b>'.replace('today', 'Thu, 3 Dec'));
     expect(text).toContain('QIB 98.12x · NII 176.95x · Retail 88.40x');
   });
 

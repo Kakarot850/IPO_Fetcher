@@ -113,8 +113,8 @@ describe('IPO commands and inline buttons', () => {
     await ctx.send(commandUpdate('/open'));
     const msg = ctx.tg.last('sendMessage')!.payload;
     expect(msg.parse_mode).toBe('HTML');
-    expect(msg.text).toContain('Deccan Rubber');
-    expect(msg.text).not.toContain('Upco');
+    expect(msg.text).toContain('<b>DECCAN RUBBER</b>');
+    expect(msg.text).not.toContain('UPCO');
     expect(msg.text).toContain('⏳ Closes in: 1d 6h 25m');
     expect(JSON.stringify(msg.reply_markup)).toContain('d:deccan-rubber-3004:o');
     expect(JSON.stringify(msg.reply_markup)).toContain('r:deccan-rubber-3004');
@@ -122,18 +122,18 @@ describe('IPO commands and inline buttons', () => {
 
   it('/upcoming escapes names; /gmp ranks by GMP %', async () => {
     await ctx.send(commandUpdate('/upcoming'));
-    expect(ctx.tg.last('sendMessage')!.payload.text).toContain('Upco &amp; Co');
+    expect(ctx.tg.last('sendMessage')!.payload.text).toContain('UPCO &amp; CO');
     await ctx.send(commandUpdate('/gmp'));
     const text: string = ctx.tg.last('sendMessage')!.payload.text;
-    expect(text.indexOf('Upco')).toBeLessThan(text.indexOf('Deccan'));
+    expect(text.indexOf('UPCO')).toBeLessThan(text.indexOf('DECCAN'));
   });
 
   it('highlights IPOs meeting the group threshold', async () => {
     await ctx.send(commandUpdate('/setgain 30', { userId: ADMIN }));
     await ctx.send(commandUpdate('/gmp'));
     const text: string = ctx.tg.last('sendMessage')!.payload.text;
-    expect(text).toContain('🔥 <b>Upco &amp; Co</b>');
-    expect(text).not.toContain('🔥 <b>Deccan');
+    expect(text).toContain('🔥 <b>UPCO &amp; CO</b>');
+    expect(text).not.toContain('🔥 <b>DECCAN');
   });
 
   it('details button edits the message in place, back restores the list', async () => {

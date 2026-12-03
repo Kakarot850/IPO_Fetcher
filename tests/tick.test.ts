@@ -155,13 +155,14 @@ describe('runTick (simulated end-to-end)', () => {
 
     const texts = sentTexts(fake);
     expect(first.dispatch.sent).toBe(7);
-    expect(texts.filter((t) => t.includes('New Mainboard IPO announced'))).toHaveLength(2);
-    expect(texts.some((t) => t.includes('Mainboard IPO now open') && t.includes('Deccan Rubber'))).toBe(true);
+    expect(texts.filter((t) => t.includes('New Mainboard IPO'))).toHaveLength(2);
+    expect(texts.some((t) => t.includes('Now open for bidding') && t.includes('DECCAN RUBBER'))).toBe(true);
     expect(texts.some((t) => t.includes('Closing today') && t.includes('UPI mandate'))).toBe(true);
-    expect(texts.some((t) => t.includes('Allotment status is live') && t.includes('Falcon Engineering'))).toBe(true);
-    expect(texts.some((t) => t.includes('Listing day') && t.includes('Ganga Foods'))).toBe(true);
+    expect(texts.some((t) => t.includes('Allotment status is live') && t.includes('FALCON ENGINEERING'))).toBe(true);
+    expect(texts.some((t) => t.includes('Listing day') && t.includes('GANGA FOODS'))).toBe(true);
     expect(texts.some((t) => t.includes('GMP &amp; Trend Digest'))).toBe(true);
-    expect(texts.join('\n')).toContain('Chandra &amp; Sons &lt;India&gt;');
+    expect(texts.join('\n')).toContain('CHANDRA &amp; SONS &lt;INDIA&gt;');
+    expect(texts.join('\n')).not.toContain('Issue size');
 
     const again = await tick(fromIst(2026, 12, 3, 10, 30));
     expect(again.dispatch.sent).toBe(0);
