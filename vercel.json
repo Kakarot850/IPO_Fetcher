@@ -1,0 +1,13 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "prisma generate",
+  "functions": {
+    "api/webhook.ts": { "maxDuration": 30, "memory": 1024 },
+    "api/cron/tick.ts": { "maxDuration": 60, "memory": 1024 },
+    "api/health.ts": { "maxDuration": 10 }
+  },
+  "crons": [
+    { "path": "/api/cron/tick", "schedule": "0 4 * * *" },
+    { "path": "/api/cron/tick", "schedule": "0 13 * * *" }
+  ]
+}

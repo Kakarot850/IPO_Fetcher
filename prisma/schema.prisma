@@ -1,0 +1,130 @@
+// PostgreSQL schema for the Mainboard IPO tracker bot.
+// All DateTime columns are stored in UTC; IST conversion happens in src/services/time.ts.
+
+generator client {
+  provider = "prisma-client-js"
+  // "native" for local dev/tests, rhel-openssl-3.0.x for Vercel's Node runtime.
+  binaryTargets = ["native", "rhel-openssl-3.0.x"]
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum FilterMode {
+  HIGHLIGHT
+  STRICT
+}
+
+enum IssueType {
+  MAINBOARD
+}
+
+enum IpoStatus {
+  UPCOMING
+  OPEN
+  CLOSED
+  ALLOTTED
+  LISTED
+}
+
+model Group {
+  chatId              BigInt     @id @map("chat_id")
+  title               String?
+  isActive            Boolean    @default(true) @map("is_active")
+  minGainPct          Float      @default(0) @map("min_gain_pct")
+  filterMode          FilterMode @default(HIGHLIGHT) @map("filter_mode")
+  dailyDigestEnabled  Boolean    @default(true) @map("daily_digest_enabled")
+  autoPinActive       Boolean    @default(false) @map("auto_pin_active")
+  lastPinnedMessageId Int?       @map("last_pinned_message_id")
+  createdAt           DateTime   @default(now()) @map("created_at")
+  updatedAt           DateTime   @updatedAt @map("updated_at")
+
+  @@index([isActive])
+  @@map("groups")
+}
+
+model Ipo {
+  ipoId                String    @id @map("ipo_id")
+  companyName          String    @map("company_name")
+  issueType            IssueType @default(MAINBOARD) @map("issue_type")
+  priceBandMin         Float?    @map("price_band_min")
+  priceBandMax         Float?    @map("price_band_max")
+  lotSize              Int?      @map("lot_size")
+  minRetailInvestment  Float?    @map("min_retail_investment")
+  issueSizeCr          Float?    @map("issue_size_cr")
+  openDate             DateTime? @map("open_date")
+  // Exact closing cutoff (17:00 IST on the close date), stored as UTC.
+  closeDate            DateTime? @map("close_date")
+  allotmentDate        DateTime? @map("allotment_date")
+  listingDate          DateTime? @map("listing_date")
+  gmpAmount            Float?    @map("gmp_amount")
+  gmpPercentage        Float?    @map("gmp_percentage")
+  previousGmpAmount    Float?    @map("previous_gmp_amount")
+  gmpDailyDelta        Float?    @map("gmp_daily_delta")
+  estimatedLotProfit   Float?    @map("estimated_lot_profit")
+  subQib               Float?    @map("sub_qib")
+  subNii               Float?    @map("sub_nii")
+  subRetail            Float?    @map("sub_retail")
+  subTotal             Float?    @map("sub_total")
+  registrarName        String?   @map("registrar_name")
+  registrarUrl         String?   @map("registrar_url")
+  listingPrice         Float?    @map("listing_price")
+  actualListingGainPct Float?    @map("actual_listing_gain_pct")
+  status               IpoStatus
+  sourceUrl            String?   @map("source_url")
+  firstSeenAt          DateTime  @default(now()) @map("first_seen_at")
+  updatedAt            DateTime  @updatedAt @map("updated_at")
+
+  gmpHistory GmpHistory[]
+
+  @@index([status])
+  @@index([closeDate])
+  @@map("ipos")
+}
+
+model GmpHistory {
+  id            Int      @id @default(autoincrement())
+  ipoId         String   @map("ipo_id")
+  // IST calendar day, YYYY-MM-DD. One row per IPO per day (latest value of the day wins).
+  dateBucket    String   @map("date_bucket")
+  gmpAmount     Float    @map("gmp_amount")
+  gmpPercentage Float?   @map("gmp_percentage")
+  subTotal      Float?   @map("sub_total")
+  capturedAt    DateTime @default(now()) @map("captured_at")
+
+  ipo Ipo @relation(fields: [ipoId], references: [ipoId], onDelete: Cascade)
+
+  @@unique([ipoId, dateBucket])
+  @@map("gmp_history")
+}
+
+model AlertLog {
+  id         Int      @id @default(autoincrement())
+  // Group chat id, or the user id for private DM alerts.
+  chatId     BigInt   @map("chat_id")
+  // IPO id, or a synthetic id such as "__digest__" for multi-IPO messages.
+  ipoId      String   @map("ipo_id")
+  alertType  String   @map("alert_type")
+  dateBucket String   @map("date_bucket")
+  messageId  Int?     @map("message_id")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@unique([chatId, ipoId, alertType, dateBucket])
+  @@map("alert_logs")
+}
+
+model DmReminder {
+  id        Int       @id @default(autoincrement())
+  userId    BigInt    @map("user_id")
+  ipoId     String    @map("ipo_id")
+  remindAt  DateTime  @map("remind_at")
+  sentAt    DateTime? @map("sent_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  @@unique([userId, ipoId])
+  @@index([remindAt, sentAt])
+  @@map("dm_reminders")
+}

@@ -1,0 +1,170 @@
+# Mainboard IPO Tracker — Telegram Bot (Vercel Hobby tier)
+
+A Telegram bot for groups that tracks **Indian Mainboard IPOs only** (SME issues are filtered out): grey-market premium (GMP), day-over-day GMP change, live subscription (QIB / NII / Retail), closing countdowns, allotment links and listing-day results. It runs on the free Vercel Hobby tier using webhooks, a free Postgres database (Neon or Supabase), and an idempotent cron endpoint.
+
+> GMP is unofficial grey-market data. The bot reports it; it is not investment advice.
+
+## What it posts
+
+| When (IST) | Message | Rule |
+|---|---|---|
+| Any tick, 08:00–21:30 | 🆕 New Mainboard IPO announced | once per IPO per group, for IPOs first seen after the group joined |
+| Any tick, 08:00–21:30 | 🟢 IPO now open | once per IPO per group |
+| 09:30–11:30 and 18:30–20:30 | 🌅/🌆 GMP & trend digest | once per window per group (if digests are on); optional auto-pin |
+| 10:00–12:00 and 15:00–17:00 on close day | 🚨 Closing today + 5 PM UPI-mandate reminder | once per window |
+| Once allotment is out (registrar link known, or 1 day after) | 📬 Allotment link | once per IPO |
+| From 10:05 on listing day | 🔔 Listing price and gain vs final GMP | once per IPO |
+| 3 h before close | ⏰ Private DM reminder | for users who tapped **🔔 Remind Me Before Close** |
+
+Per-group settings (admins only): `/setgain <pct>`, `/settings` (HIGHLIGHT vs STRICT mode, digests on/off, auto-pin) and `/pin on|off`.
+- **HIGHLIGHT**: everything is posted; IPOs with GMP ≥ threshold get 🔥.
+- **STRICT**: IPOs below the threshold (or with unknown GMP) are not posted.
+
+Commands for everyone: `/open`, `/upcoming`, `/gmp`, `/closed`, `/help`, `/start`.
+
+## How it works
+
+```
+Telegram ──POST /api/webhook──▶ grammy bot ──▶ Postgres (groups, reminders)
+cron-job.org / Vercel Cron ──GET /api/cron/tick──▶ scrape ▶ sync ▶ plan ▶ claim ▶ send
+```
+
+- **Webhook** (`api/webhook.ts`): checks `X-Telegram-Bot-Api-Secret-Token` (401 otherwise), handles the update and always answers 200 within 8 s, so Telegram never re-delivers it.
+- **Cron tick** (`api/cron/tick.ts`): requires `Authorization: Bearer <CRON_SECRET>`. Each tick:
+  1. fetches the InvestorGain live GMP and live subscription pages in parallel (plus up to `DETAIL_FETCH_LIMIT` per-IPO pages for registrar and price band), keeps rows tagged Mainboard, and upserts them, with one GMP snapshot per IPO per IST day;
+  2. works out which alerts are due in the current IST window;
+  3. for each alert, inserts a row into `alert_logs` first. A unique index on `(chat_id, ipo_id, alert_type, date_bucket)` means overlapping or retried ticks cannot send twice. A transient send failure deletes the row so the next tick retries;
+  4. sends DM reminders that are due.
+  If the source site is down, alerts still go out from the last stored data.
+- **Telegram errors**: waits out `429 retry_after` (up to 10 s, inside the time budget), marks a group `is_active = false` on 403 (kicked) or "chat not found", and moves settings to the new chat id when a group is upgraded to a supergroup.
+
+## Project layout
+
+```
+api/webhook.ts          Telegram webhook (POST)
+api/cron/tick.ts        Scheduled scrape + alert dispatcher (GET, Bearer auth)
+api/health.ts           Health check with DB round-trip
+prisma/schema.prisma    Group, Ipo, GmpHistory, AlertLog, DmReminder
+src/scraper/            InvestorGain parsers, HTTP retry, Mainboard filter, registrar links
+src/services/           IST time, countdown, threshold, templates, sync, planner, dispatcher, tick
+src/bot/                grammy bot, admin guard, keyboards
+src/repo/               Prisma repositories (idempotent claims)
+scripts/set-webhook.ts  Registers the webhook and command menu
+scripts/simulate.ts     Offline simulation of a full day (no DB or Telegram needed)
+tests/                  Vitest unit and end-to-end tests with fixtures
+```
+
+---
+
+## Deployment checklist
+
+### 0. Prerequisites
+- Node.js 20+ and npm, a GitHub (or GitLab/Bitbucket) account, and a free Vercel account.
+- Create the bot: message **@BotFather** → `/newbot` → copy the **bot token**.
+- Optional but recommended: in @BotFather → `/setjoingroups` → *Enable*. Privacy mode can stay **on**; the bot only needs commands and its own buttons.
+
+### 1. Create a free Postgres database
+
+**Option A — Neon** (https://neon.tech)
+1. Create a project (choose a region close to Mumbai, e.g. `aws-ap-southeast-1` Singapore).
+2. In **Connection Details** copy two strings:
+   - **Pooled** (host contains `-pooler`) → `DATABASE_URL`. Append `&pgbouncer=true&connection_limit=1`.
+     `postgresql://USER:PASS@ep-xxx-pooler.ap-southeast-1.aws.neon.tech/neondb?sslmode=require&pgbouncer=true&connection_limit=1`
+   - **Direct** (same host without `-pooler`) → `DIRECT_URL`.
+     `postgresql://USER:PASS@ep-xxx.ap-southeast-1.aws.neon.tech/neondb?sslmode=require`
+
+**Option B — Supabase** (https://supabase.com)
+1. Create a project (region `ap-south-1` Mumbai).
+2. **Project Settings → Database → Connection string**:
+   - **Transaction pooler** (port `6543`) → `DATABASE_URL`, append `?pgbouncer=true&connection_limit=1`.
+   - **Direct connection** / session pooler (port `5432`) → `DIRECT_URL`.
+
+### 2. Create the tables
+```bash
+npm install
+cp .env.example .env          # fill in DATABASE_URL and DIRECT_URL
+npx prisma db push            # creates the 5 tables and the unique indexes
+```
+
+### 3. Generate secrets
+Two random strings (letters, digits, `_` and `-` only, because Telegram restricts the webhook secret):
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"   # TELEGRAM_WEBHOOK_SECRET
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"   # CRON_SECRET
+```
+
+### 4. Deploy to Vercel (Hobby / free)
+1. Push this folder to a Git repository and **Import Project** in Vercel (Framework preset: **Other**; Vercel picks up `vercel.json`).
+2. **Settings → Environment Variables** (Production), then redeploy:
+
+   | Name | Value |
+   |---|---|
+   | `BOT_TOKEN` | token from @BotFather |
+   | `TELEGRAM_WEBHOOK_SECRET` | secret #1 |
+   | `CRON_SECRET` | secret #2 (Vercel Cron sends it as `Authorization: Bearer …` automatically) |
+   | `DATABASE_URL` | pooled URL from step 1 |
+   | `DIRECT_URL` | direct URL from step 1 |
+   | `BOT_USERNAME` | *(optional)* bot username without `@`, used for deep links |
+
+3. Check `https://<your-app>.vercel.app/api/health`. It should return `{"ok":true,"db":"up",…}`.
+
+   Alternatively, with the Vercel CLI: `npm i -g vercel && vercel link && vercel env add BOT_TOKEN … && vercel --prod`.
+
+### 5. Register the webhook
+```bash
+# with BOT_TOKEN and TELEGRAM_WEBHOOK_SECRET in .env (same values as on Vercel)
+npm run set-webhook -- https://<your-app>.vercel.app
+npm run set-webhook -- --info     # verify: url set, no last_error_message
+```
+This also publishes the command menu (`/open`, `/upcoming`, `/gmp`, `/closed`, `/setgain`, `/settings`, `/help`).
+
+### 6. Schedule the cron tick every 15 minutes (cron-job.org, free)
+Vercel Hobby crons run **once a day** and may fire up to an hour late. `vercel.json` defines two daily fallbacks (04:00 UTC = 09:30 IST, 13:00 UTC = 18:30 IST) so the digests still go out even without an external trigger. For the 10:00 and 15:00 closing pings, timely new-IPO alerts and the 3-hour DM reminders, add an external trigger:
+
+1. Sign up at https://cron-job.org → **Create cronjob**.
+2. **URL**: `https://<your-app>.vercel.app/api/cron/tick`
+3. **Schedule**: every 15 minutes (`*/15 * * * *`). Time zone does not matter; the bot computes IST itself.
+4. **Advanced → Headers**: add `Authorization` = `Bearer <CRON_SECRET>`.
+5. **Request method**: GET. Set the request timeout to 30 s or more.
+6. Save, then **Test run**. The response is a JSON summary, e.g.
+   `{"ok":true,"scrape":{"ok":true,"mainboard":14,"skippedSme":11,…},"planned":3,"dispatch":{"sent":3,…}}`
+
+A 15-minute schedule uses about 2,900 function invocations a month, well within Hobby limits. Overlapping, retried or extra ticks are harmless because every send is claimed in `alert_logs` first.
+
+### 7. Add the bot to your group
+Add the bot to a group. It registers the group and posts a welcome card. To use auto-pin, make the bot an admin with the **Pin messages** right. An admin can then run `/setgain 15` and `/settings`.
+
+---
+
+## Local development
+
+```bash
+npm install
+npm test            # 120+ unit and end-to-end tests (no DB or network needed)
+npm run typecheck
+npm run simulate    # replays a trading day: webhook updates + cron ticks against fixtures
+```
+
+Trigger a tick manually against a deployment:
+```bash
+curl -H "Authorization: Bearer $CRON_SECRET" https://<your-app>.vercel.app/api/cron/tick
+```
+
+## Data source notes
+- Data is read from InvestorGain's public, server-rendered report pages (`GMP_SOURCE_URL`, `SUBSCRIPTION_SOURCE_URL`). Each row's issue-type badge decides Mainboard (`IPO`) vs SME (`NSE SME` / `BSE SME`). Rows without a clear Mainboard badge are dropped.
+- If the site changes its layout, the parser throws `GMP table not found`. The tick still sends alerts from stored data, and the cron JSON shows `scrape.ok: false`. Update `src/scraper/investorgain.ts` and the fixtures in `tests/fixtures/`.
+- Scraping is limited to one fetch per page per tick, plus at most `DETAIL_FETCH_LIMIT` (default 3) detail pages. Respect the site's terms of use.
+
+## Environment variables
+
+| Variable | Required | Purpose |
+|---|---|---|
+| `BOT_TOKEN` | ✅ | Telegram bot token |
+| `TELEGRAM_WEBHOOK_SECRET` | ✅ | Webhook secret header value |
+| `CRON_SECRET` | ✅ | Bearer token for `/api/cron/tick` |
+| `DATABASE_URL` | ✅ | Pooled Postgres URL (runtime) |
+| `DIRECT_URL` | ✅ | Direct Postgres URL (`prisma db push`/`migrate`) |
+| `BOT_USERNAME` | – | Bot username for deep links (default: from `getMe`) |
+| `PUBLIC_URL` | – | Deployment URL for `set-webhook` |
+| `GMP_SOURCE_URL`, `SUBSCRIPTION_SOURCE_URL` | – | Override the data pages |
+| `DETAIL_FETCH_LIMIT` | – | Max detail pages per tick (default 3) |
