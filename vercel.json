@@ -1,9 +1,12 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "npm install",
   "buildCommand": "prisma generate",
+  "outputDirectory": "public",
   "functions": {
-    "api/webhook.ts": { "maxDuration": 30, "memory": 1024 },
-    "api/cron/tick.ts": { "maxDuration": 60, "memory": 1024 },
+    "api/webhook.ts": { "maxDuration": 30 },
+    "api/cron/tick.ts": { "maxDuration": 60 },
     "api/health.ts": { "maxDuration": 10 }
   },
   "crons": [
