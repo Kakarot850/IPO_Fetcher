@@ -19,11 +19,11 @@ if [ ! -f ".env" ]; then
   exit 1
 fi
 
-# Read configured PORT from .env if present (defaults to 3000)
+# Read configured PORT from .env if present (defaults to 3180)
 PORT_LINE="$(grep -E '^[[:space:]]*PORT[[:space:]]*=' .env | tail -n 1 || true)"
 HEALTH_PORT="$(printf '%s' "$PORT_LINE" | sed -E 's/^[[:space:]]*PORT[[:space:]]*=[[:space:]]*["'\'']?([0-9]+)["'\'']?.*$/\1/')"
 if [ -z "$HEALTH_PORT" ]; then
-  HEALTH_PORT=3000
+  HEALTH_PORT=3180
 fi
 
 echo "[deploy] syncing git repository..."

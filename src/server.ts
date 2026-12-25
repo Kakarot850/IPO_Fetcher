@@ -168,7 +168,7 @@ export async function startVpsServer(): Promise<void> {
   const rawMode = (optionalEnv('BOT_MODE') ?? 'polling').toLowerCase();
   const mode: BotMode = rawMode === 'webhook' ? 'webhook' : 'polling';
   const webhookSecret = mode === 'webhook' ? requireEnv('TELEGRAM_WEBHOOK_SECRET') : optionalEnv('TELEGRAM_WEBHOOK_SECRET');
-  const port = intEnv('PORT', 3000);
+  const port = intEnv('PORT', 3180);
   const host = optionalEnv('HOST') ?? '0.0.0.0';
   const cronIntervalMinutes = intEnv('CRON_INTERVAL_MINUTES', 15);
   const runTickOnStartup = boolEnv('RUN_TICK_ON_STARTUP', true);

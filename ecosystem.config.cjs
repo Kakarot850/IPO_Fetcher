@@ -10,7 +10,7 @@ module.exports = {
       env: {
         NODE_ENV: 'production',
         BOT_MODE: 'polling',
-        PORT: 3000,
+        PORT: 3180,
         CRON_INTERVAL_MINUTES: 15,
       },
     },

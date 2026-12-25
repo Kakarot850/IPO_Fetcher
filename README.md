@@ -71,7 +71,7 @@ cp .env.example .env
 # OR keep your existing Neon/Supabase URLs to preserve historical data.
 docker compose up -d --build
 docker compose logs -f bot
-curl http://127.0.0.1:3000/api/health
+curl http://127.0.0.1:3180/api/health
 ```
 
 ### Option B — Ubuntu/Debian VPS (Node.js 20+ with PM2 or systemd)
@@ -101,7 +101,7 @@ sudo systemctl enable --now ipo-tele
 sudo journalctl -u ipo-tele -f
 ```
 
-**Switching to webhook mode on VPS (optional):** set `BOT_MODE=webhook`, `PUBLIC_URL=https://ipo.yourdomain.com`, and `TELEGRAM_WEBHOOK_SECRET=<secret>`, and reverse-proxy HTTPS traffic to `http://127.0.0.1:3000`.
+**Switching to webhook mode on VPS (optional):** set `BOT_MODE=webhook`, `PUBLIC_URL=https://ipo.yourdomain.com`, and `TELEGRAM_WEBHOOK_SECRET=<secret>`, and reverse-proxy HTTPS traffic to `http://127.0.0.1:3180`.
 
 ---
 
@@ -118,7 +118,7 @@ Push / PR to main ──▶ [1. CI: Prisma validate → tsc → Vitest → VPS b
 
 - **App secrets stay on the VPS:** `BOT_TOKEN`, `DATABASE_URL`, and `CRON_SECRET` live only in `/opt/ipo_tele/.env` on your VPS — GitHub only holds an SSH deploy key.
 - **Safe before VPS setup:** Until you add the GitHub SSH secrets, the `deploy` job automatically skips cleanly with a notice so CI stays green.
-- **Concurrency & healthcheck gate:** Simultaneous pushes queue safely (`cancel-in-progress: false`), and every deploy polls `http://127.0.0.1:3000/api/health` for `"ok":true` (dumping container/PM2/systemd logs and failing the workflow if unhealthy).
+- **Concurrency & healthcheck gate:** Simultaneous pushes queue safely (`cancel-in-progress: false`), and every deploy polls `http://127.0.0.1:3180/api/health` for `"ok":true` (dumping container/PM2/systemd logs and failing the workflow if unhealthy).
 
 ### One-time CI/CD setup (3 minutes)
 
@@ -267,7 +267,7 @@ curl -H "Authorization: Bearer $CRON_SECRET" https://<your-app>.vercel.app/api/c
 | `DATABASE_URL` | ✅ | Pooled Postgres URL (Vercel) or direct Postgres URL (VPS) |
 | `DIRECT_URL` | Vercel | Direct Postgres URL for `prisma db push`/`migrate` (defaults to `DATABASE_URL` on VPS) |
 | `BOT_MODE` | VPS | `polling` (default, clears old webhook) or `webhook` |
-| `PORT` / `HOST` | VPS | HTTP bind address (default `3000` / `0.0.0.0`) |
+| `PORT` / `HOST` | VPS | HTTP bind address (default `3180` / `0.0.0.0`) |
 | `CRON_INTERVAL_MINUTES` | VPS | Internal scheduler interval (default `15`; `0` disables) |
 | `RUN_TICK_ON_STARTUP` | VPS | Run one tick 2s after boot (default `true`) |
 | `AUTO_SET_WEBHOOK` | VPS | In webhook mode, register `PUBLIC_URL/api/webhook` on boot (default `true`) |

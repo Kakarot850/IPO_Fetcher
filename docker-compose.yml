@@ -1,3 +1,5 @@
+name: ipo-tele
+
 services:
   postgres:
     image: postgres:16-alpine
@@ -25,7 +27,7 @@ services:
     environment:
       NODE_ENV: production
       BOT_MODE: ${BOT_MODE:-polling}
-      PORT: ${PORT:-3000}
+      PORT: ${PORT:-3180}
       HOST: ${HOST:-0.0.0.0}
       CRON_INTERVAL_MINUTES: ${CRON_INTERVAL_MINUTES:-15}
       RUN_TICK_ON_STARTUP: ${RUN_TICK_ON_STARTUP:-true}
@@ -33,7 +35,7 @@ services:
       DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER:-ipo_tele}:${POSTGRES_PASSWORD:-ipo_tele_pass}@postgres:5432/${POSTGRES_DB:-ipo_tele}?sslmode=disable}
       DIRECT_URL: ${DIRECT_URL:-${DATABASE_URL:-postgresql://${POSTGRES_USER:-ipo_tele}:${POSTGRES_PASSWORD:-ipo_tele_pass}@postgres:5432/${POSTGRES_DB:-ipo_tele}?sslmode=disable}}
     ports:
-      - "127.0.0.1:${PORT:-3000}:${PORT:-3000}"
+      - "127.0.0.1:${PORT:-3180}:${PORT:-3180}"
 
 volumes:
   pgdata:
