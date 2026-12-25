@@ -10,7 +10,7 @@ RUN npm ci
 COPY tsconfig.json tsconfig.build.json ./
 COPY src ./src
 COPY scripts ./scripts
-RUN npm run build:vps && npm prune --omit=dev && chmod +x scripts/docker-entrypoint.sh
+RUN npm run build:vps && chmod +x scripts/docker-entrypoint.sh
 
 ENV NODE_ENV=production
 ENV PORT=3180
