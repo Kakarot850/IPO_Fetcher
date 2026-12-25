@@ -54,6 +54,21 @@ export function parseNumericDate(
   return fromIst(Number(m[3]), Number(m[2]), Number(m[1]), time.hour, time.minute);
 }
 
+/** "2026-12-28" (YYYY-MM-DD) -> IST date. */
+export function parseIsoDate(
+  text: string | null | undefined,
+  time: { hour: number; minute: number } = { hour: 0, minute: 0 },
+): Date | null {
+  if (!text) return null;
+  const m = text.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return null;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  return fromIst(year, month, day, time.hour, time.minute);
+}
+
 /** Decodes Cloudflare's `data-cfemail` obfuscation (XOR with the first byte). */
 export function decodeCfEmail(hex: string): string {
   const key = parseInt(hex.slice(0, 2), 16);

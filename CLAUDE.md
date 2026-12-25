@@ -1,7 +1,9 @@
 # CLAUDE.md — Engineering Rules & Vercel Serverless Conventions
 
 ## Project Overview
-Mainboard IPO Tracker Telegram Bot for Indian equity markets, architected specifically for **Vercel Free (Hobby) Tier** serverless execution using webhooks, external cloud PostgreSQL, and idempotent cron ticks.
+Mainboard IPO Tracker Telegram Bot for Indian equity markets. Supports **dual deployment**:
+- **Vercel Free (Hobby) Tier** serverless execution (`api/*.ts`) using webhooks, external cloud PostgreSQL, and idempotent cron ticks.
+- **VPS / Docker** long-running Node.js server (`src/server.ts`) supporting `BOT_MODE=polling` (default) or `webhook`, built-in periodic cron scheduler with single-flight locking, and graceful shutdown.
 
 ## Strict Serverless & Domain Rules
 1. **Stateless Execution Only:** Never rely on in-memory caches, background `setInterval` loops, or local SQLite files. Every invocation must persist state to external PostgreSQL and exit cleanly.

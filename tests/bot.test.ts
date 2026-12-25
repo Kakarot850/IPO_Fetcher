@@ -54,15 +54,38 @@ describe('admin-only commands', () => {
     expect(ctx.db.group.rows[0]?.minGainPct ?? 0).toBe(0);
   });
 
-  it('lets admins set the threshold', async () => {
+  it('lets admins set the threshold via /setgain, /set, /setgmp and mixed case', async () => {
     await ctx.send(commandUpdate('/setgain 25', { userId: ADMIN }));
     expect(ctx.db.group.rows[0]!.minGainPct).toBe(25);
     expect(ctx.tg.last('sendMessage')!.payload.text).toContain('<b>25%</b>');
+    expect(JSON.stringify(ctx.tg.last('sendMessage')!.payload.reply_markup)).toContain('s:mode');
+
+    await ctx.send(commandUpdate('/set 15', { userId: ADMIN }));
+    expect(ctx.db.group.rows[0]!.minGainPct).toBe(15);
+
+    await ctx.send(commandUpdate('/setgmp 20 strict', { userId: ADMIN }));
+    expect(ctx.db.group.rows[0]).toMatchObject({ minGainPct: 20, filterMode: 'STRICT' });
+
+    await ctx.send(commandUpdate('/Set 30', { userId: ADMIN }));
+    expect(ctx.db.group.rows[0]!.minGainPct).toBe(30);
+
+    await ctx.send(commandUpdate('/SETGAIN off', { userId: ADMIN }));
+    expect(ctx.db.group.rows[0]!.minGainPct).toBe(0);
   });
 
-  it('shows usage on invalid input', async () => {
+  it('shows interactive preset buttons when /setgain or /setgain@bot has no argument', async () => {
+    await ctx.send(commandUpdate('/setgain@ipo_test_bot', { userId: ADMIN }));
+    const msg = ctx.tg.last('sendMessage')!.payload;
+    expect(msg.text).toContain('GMP threshold');
+    expect(JSON.stringify(msg.reply_markup)).toContain('s:g:15');
+    expect(JSON.stringify(msg.reply_markup)).toContain('s:mode');
+  });
+
+  it('shows usage and quick buttons on invalid input', async () => {
     await ctx.send(commandUpdate('/setgain lots', { userId: ADMIN }));
-    expect(ctx.tg.last('sendMessage')!.payload.text).toContain('Usage');
+    const msg = ctx.tg.last('sendMessage')!.payload;
+    expect(msg.text).toContain('Usage');
+    expect(JSON.stringify(msg.reply_markup)).toContain('s:g:20');
   });
 
   it('opens /settings with a toggle keyboard for admins only', async () => {
@@ -128,12 +151,38 @@ describe('IPO commands and inline buttons', () => {
     expect(text.indexOf('UPCO')).toBeLessThan(text.indexOf('DECCAN'));
   });
 
-  it('highlights IPOs meeting the group threshold', async () => {
+  it('highlights IPOs meeting the group threshold and hides others in STRICT mode', async () => {
     await ctx.send(commandUpdate('/setgain 30', { userId: ADMIN }));
     await ctx.send(commandUpdate('/gmp'));
     const text: string = ctx.tg.last('sendMessage')!.payload.text;
     expect(text).toContain('🔥 <b>UPCO &amp; CO</b>');
     expect(text).not.toContain('🔥 <b>DECCAN');
+
+    await ctx.send(commandUpdate('/set 30 strict', { userId: ADMIN }));
+    await ctx.send(commandUpdate('/open'));
+    expect(ctx.tg.last('sendMessage')!.payload.text).toContain('1 hidden in STRICT mode');
+    await ctx.send(commandUpdate('/upcoming'));
+    expect(ctx.tg.last('sendMessage')!.payload.text).toContain('UPCO &amp; CO');
+    await ctx.send(commandUpdate('/gmp'));
+    const strictGmp: string = ctx.tg.last('sendMessage')!.payload.text;
+    expect(strictGmp).toContain('UPCO &amp; CO');
+    expect(strictGmp).not.toContain('DECCAN RUBBER');
+    expect(strictGmp).toContain('STRICT mode');
+
+    seedIpo(
+      ctx.db,
+      makeIpo({
+        ipoId: 'closed-low',
+        companyName: 'Closed Low',
+        status: 'CLOSED',
+        closeDate: fromIst(2026, 12, 1, 17),
+        gmpPercentage: 5,
+      }),
+    );
+    await ctx.send(commandUpdate('/closed'));
+    const strictClosed: string = ctx.tg.last('sendMessage')!.payload.text;
+    expect(strictClosed).not.toContain('CLOSED LOW');
+    expect(strictClosed).toContain('1 hidden in STRICT mode');
   });
 
   it('details button edits the message in place, back restores the list', async () => {

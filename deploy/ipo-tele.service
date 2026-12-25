@@ -1,0 +1,18 @@
+[Unit]
+Description=Mainboard IPO Tracker Telegram Bot
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/ipo_tele
+EnvironmentFile=/opt/ipo_tele/.env
+ExecStart=/usr/bin/node /opt/ipo_tele/dist/src/server.js
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=ipo-tele
+
+[Install]
+WantedBy=multi-user.target

@@ -18,7 +18,7 @@ export function classifyTelegramError(err: unknown): ClassifiedError {
     if (err.error_code === 429) return { kind: 'rate_limited', retryAfterSec: err.parameters.retry_after ?? 5 };
     if (err.error_code === 403) return { kind: 'forbidden' };
     if (err.parameters.migrate_to_chat_id) return { kind: 'migrated', migrateTo: err.parameters.migrate_to_chat_id };
-    if (err.error_code === 400 && /chat not found|group chat was deactivated|not enough rights/i.test(err.description)) {
+    if (err.error_code === 400 && /chat not found|group chat was deactivated/i.test(err.description)) {
       return { kind: 'forbidden' };
     }
     if (err.error_code >= 500) return { kind: 'transient' };

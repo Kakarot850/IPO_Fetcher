@@ -1,6 +1,12 @@
 import type { ScrapedIpo } from '../domain/types';
 import { fetchText as defaultFetchText, type FetchText } from './http';
-import { parseDetailPage, parseGmpTable, parseSubscriptionTable, type SubscriptionFigures } from './investorgain';
+import {
+  extractNextRedirect,
+  parseDetailPage,
+  parseGmpTable,
+  parseSubscriptionTable,
+  type SubscriptionFigures,
+} from './investorgain';
 import { nameKey } from './parse';
 import { registrarAllotmentUrl } from './registrars';
 
@@ -78,7 +84,14 @@ export async function scrapeMainboardIpos(opts: ScrapeOptions): Promise<ScrapeRe
     .slice(0, opts.detailLimit ?? 3);
 
   const details = await Promise.allSettled(
-    detailTargets.map(async (ipo) => [ipo.ipoId, parseDetailPage(await fetchText(ipo.sourceUrl!, { retries: 1 }))] as const),
+    detailTargets.map(async (ipo) => {
+      let html = await fetchText(ipo.sourceUrl!, { retries: 1 });
+      const redirect = extractNextRedirect(html);
+      if (redirect && redirect !== ipo.sourceUrl) {
+        html = await fetchText(redirect, { retries: 1 });
+      }
+      return [ipo.ipoId, parseDetailPage(html)] as const;
+    }),
   );
   const detailById = new Map<string, ReturnType<typeof parseDetailPage>>();
   for (const d of details) {
@@ -91,6 +104,8 @@ export async function scrapeMainboardIpos(opts: ScrapeOptions): Promise<ScrapeRe
     if (!d) return ipo;
     return {
       ...ipo,
+      gmpAmount: d.gmpAmount ?? ipo.gmpAmount,
+      listingPrice: ipo.listingPrice ?? d.listingPrice,
       registrarName: d.registrarName ?? ipo.registrarName,
       registrarUrl: d.registrarUrl ?? registrarAllotmentUrl(d.registrarName) ?? ipo.registrarUrl,
       // Only trust the detail band if it is consistent with the table's upper price.

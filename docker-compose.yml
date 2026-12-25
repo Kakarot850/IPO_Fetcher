@@ -1,0 +1,39 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-ipo_tele}
+      POSTGRES_USER: ${POSTGRES_USER:-ipo_tele}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ipo_tele_pass}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-ipo_tele} -d ${POSTGRES_DB:-ipo_tele}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  bot:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      BOT_MODE: ${BOT_MODE:-polling}
+      PORT: ${PORT:-3000}
+      HOST: ${HOST:-0.0.0.0}
+      CRON_INTERVAL_MINUTES: ${CRON_INTERVAL_MINUTES:-15}
+      RUN_TICK_ON_STARTUP: ${RUN_TICK_ON_STARTUP:-true}
+      AUTO_MIGRATE: ${AUTO_MIGRATE:-true}
+      DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER:-ipo_tele}:${POSTGRES_PASSWORD:-ipo_tele_pass}@postgres:5432/${POSTGRES_DB:-ipo_tele}?sslmode=disable}
+      DIRECT_URL: ${DIRECT_URL:-${DATABASE_URL:-postgresql://${POSTGRES_USER:-ipo_tele}:${POSTGRES_PASSWORD:-ipo_tele_pass}@postgres:5432/${POSTGRES_DB:-ipo_tele}?sslmode=disable}}
+    ports:
+      - "127.0.0.1:${PORT:-3000}:${PORT:-3000}"
+
+volumes:
+  pgdata:

@@ -8,7 +8,11 @@
   },
   "scripts": {
     "build": "prisma generate",
+    "build:vps": "prisma generate && tsc -p tsconfig.build.json",
     "postinstall": "prisma generate",
+    "start": "node dist/src/server.js",
+    "dev": "tsx src/server.ts",
+    "tick": "tsx scripts/run-tick.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",

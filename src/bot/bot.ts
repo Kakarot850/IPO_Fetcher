@@ -26,13 +26,15 @@ import {
   welcomeCard,
   type CardEntry,
 } from '../services/templates';
-import { evaluateThreshold, parseGainInput } from '../services/threshold';
+import { evaluateThreshold, parseGainCommand } from '../services/threshold';
 import { formatIstDate, formatIstTime } from '../services/time';
 import { NOT_ADMIN_WARNING, isChatAdmin, isGroupChat, senderIsAdmin } from './admin';
 import {
   canRemind,
   deepLink,
   detailsKeyboard,
+  gainModeToggleKeyboard,
+  gainQuickKeyboard,
   ipoCardKeyboard,
   listKeyboard,
   settingsKeyboard,
@@ -64,6 +66,20 @@ export function createBot(token: string, deps: BotDeps, botInfo?: BotFullInfo): 
   const db = deps.db;
   const now = deps.now ?? (() => new Date());
 
+  // Normalize leading bot commands so mobile auto-capitalization (/Set 20, /SETGAIN 25) matches.
+  bot.use(async (ctx, next) => {
+    const msg = ctx.message;
+    const ent = msg?.entities?.[0];
+    if (msg?.text && ent?.type === 'bot_command' && ent.offset === 0) {
+      const cmd = msg.text.slice(0, ent.length);
+      const lower = cmd.toLowerCase();
+      if (cmd !== lower) {
+        msg.text = lower + msg.text.slice(ent.length);
+      }
+    }
+    await next();
+  });
+
   /** Bot username for deep links (getMe result, else BOT_USERNAME). */
   const username = (ctx: Context): string | null => ctx.me.username ?? optionalEnv('BOT_USERNAME') ?? null;
 
@@ -74,8 +90,22 @@ export function createBot(token: string, deps: BotDeps, botInfo?: BotFullInfo): 
     return getOrCreateGroup(db, BigInt(ctx.chat.id), chatTitle(ctx));
   }
 
-  const toEntries = (ipos: IpoView[], settings: GroupSettings | null): CardEntry[] =>
-    ipos.map((ipo) => ({ ipo, highlight: settings ? evaluateThreshold(ipo, settings).highlight : false }));
+  function toEntries(ipos: IpoView[], settings: GroupSettings | null): { entries: CardEntry[]; hiddenCount: number } {
+    if (!settings) {
+      return { entries: ipos.map((ipo) => ({ ipo, highlight: false })), hiddenCount: 0 };
+    }
+    const entries: CardEntry[] = [];
+    let hiddenCount = 0;
+    for (const ipo of ipos) {
+      const decision = evaluateThreshold(ipo, settings);
+      if (!decision.include) {
+        hiddenCount++;
+        continue;
+      }
+      entries.push({ ipo, highlight: decision.highlight });
+    }
+    return { entries, hiddenCount };
+  }
 
   async function safeEdit(ctx: Context, text: string, reply_markup?: InlineKeyboard) {
     try {
@@ -88,9 +118,11 @@ export function createBot(token: string, deps: BotDeps, botInfo?: BotFullInfo): 
   async function renderList(origin: Exclude<Origin, 'c'>, settings: GroupSettings | null) {
     const t = now();
     const ipos = await listByStatus(db, [origin === 'o' ? 'OPEN' : 'UPCOMING']);
-    const entries = toEntries(ipos, settings);
-    const text = origin === 'o' ? openList(entries, t) : upcomingList(entries, t);
-    return { text, keyboard: ipos.length ? listKeyboard(ipos, origin, t) : undefined };
+    const { entries, hiddenCount } = toEntries(ipos, settings);
+    const minGainPct = settings?.minGainPct ?? 0;
+    const text =
+      origin === 'o' ? openList(entries, t, hiddenCount, minGainPct) : upcomingList(entries, t, hiddenCount, minGainPct);
+    return { text, keyboard: entries.length ? listKeyboard(entries.map((e) => e.ipo), origin, t) : undefined };
   }
 
   // ── Group membership ─────────────────────────────────────────────────────
@@ -140,13 +172,17 @@ export function createBot(token: string, deps: BotDeps, botInfo?: BotFullInfo): 
   });
 
   bot.command('gmp', async (ctx) => {
+    const settings = await settingsFor(ctx);
     const ipos = await listByStatus(db, ['OPEN', 'UPCOMING']);
-    await ctx.reply(gmpLeaderboard(toEntries(ipos, await settingsFor(ctx))), HTML);
+    const { entries, hiddenCount } = toEntries(ipos, settings);
+    await ctx.reply(gmpLeaderboard(entries, hiddenCount, settings?.minGainPct ?? 0), HTML);
   });
 
   bot.command('closed', async (ctx) => {
+    const settings = await settingsFor(ctx);
     const ipos = await listRecentlyClosed(db, now());
-    await ctx.reply(closedList(toEntries(ipos, await settingsFor(ctx))), HTML);
+    const { entries, hiddenCount } = toEntries(ipos, settings);
+    await ctx.reply(closedList(entries, hiddenCount, settings?.minGainPct ?? 0), HTML);
   });
 
   /** Shared guard for admin-only commands. Returns the group settings, or null after replying. */
@@ -162,25 +198,48 @@ export function createBot(token: string, deps: BotDeps, botInfo?: BotFullInfo): 
     return settingsFor(ctx);
   }
 
-  bot.command('setgain', async (ctx) => {
+  bot.command(['setgain', 'setgmp', 'set'], async (ctx) => {
     const group = await adminGroup(ctx, 'setgain');
     if (!group) return;
-    const value = parseGainInput(ctx.match);
-    if (value == null) {
+    const raw = (ctx.match ?? '').trim();
+    const current = group.minGainPct > 0 ? `${group.minGainPct}%` : 'off';
+    if (!raw) {
       await ctx.reply(
-        `Usage: <code>/setgain 25</code> — minimum GMP % (0 turns it off).\nCurrent: <b>${group.minGainPct > 0 ? `${group.minGainPct}%` : 'off'}</b>`,
-        HTML,
+        [
+          `🎯 <b>GMP threshold</b>: <b>${current}</b> (${group.filterMode})`,
+          'Tap a preset below, or send:',
+          '• <code>/set 20</code> — set minimum GMP to 20%',
+          '• <code>/set 20 strict</code> — hide IPOs below 20% GMP',
+          '• <code>/set off</code> — disable threshold',
+        ].join('\n'),
+        { ...HTML, reply_markup: gainQuickKeyboard(group) },
       );
       return;
     }
-    const updated = await updateGroupSettings(db, group.chatId, { minGainPct: value });
+    const parsed = parseGainCommand(raw);
+    if (!parsed) {
+      await ctx.reply(
+        `Usage: <code>/setgain 25</code> or <code>/set 25 strict</code> — minimum GMP % (0 or <code>off</code> disables).\nCurrent: <b>${current}</b> (${group.filterMode})`,
+        { ...HTML, reply_markup: gainQuickKeyboard(group) },
+      );
+      return;
+    }
+    const patch = {
+      minGainPct: parsed.minGainPct,
+      ...(parsed.filterMode ? { filterMode: parsed.filterMode } : {}),
+    };
+    const updated = await updateGroupSettings(db, group.chatId, patch);
+    const value = updated.minGainPct;
     const modeNote =
       value === 0
         ? 'Threshold off: every Mainboard IPO is posted.'
         : updated.filterMode === 'STRICT'
           ? `STRICT mode: IPOs below ${value}% GMP will not be posted.`
-          : `HIGHLIGHT mode: IPOs at or above ${value}% GMP get 🔥. Switch to STRICT in /settings to hide the rest.`;
-    await ctx.reply(`🎯 Minimum GMP gain set to <b>${value > 0 ? `${value}%` : 'off'}</b>.\n${modeNote}`, HTML);
+          : `HIGHLIGHT mode: IPOs at or above ${value}% GMP get 🔥. Switch to STRICT below to hide the rest.`;
+    await ctx.reply(`🎯 Minimum GMP gain set to <b>${value > 0 ? `${value}%` : 'off'}</b>.\n${modeNote}`, {
+      ...HTML,
+      reply_markup: gainModeToggleKeyboard(updated),
+    });
   });
 
   bot.command('settings', async (ctx) => {
@@ -225,7 +284,8 @@ export function createBot(token: string, deps: BotDeps, botInfo?: BotFullInfo): 
       const ipo = await getIpo(db, ctx.match[1]!);
       if (!ipo) return ctx.answerCallbackQuery({ text: 'This IPO is no longer tracked.' });
       const t = now();
-      await safeEdit(ctx, ipoCard(toEntries([ipo], settings)[0]!, t), ipoCardKeyboard(ipo, t));
+      const highlight = settings ? evaluateThreshold(ipo, settings).highlight : false;
+      await safeEdit(ctx, ipoCard({ ipo, highlight }, t), ipoCardKeyboard(ipo, t));
     } else {
       const { text, keyboard } = await renderList(origin, settings);
       await safeEdit(ctx, text, keyboard);

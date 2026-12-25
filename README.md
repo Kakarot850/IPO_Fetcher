@@ -16,9 +16,9 @@ A Telegram bot for groups that tracks **Indian Mainboard IPOs only** (SME issues
 | From 10:05 on listing day | 🔔 Listing price and gain vs final GMP | once per IPO |
 | 3 h before close | ⏰ Private DM reminder | for users who tapped **🔔 Remind Me Before Close** |
 
-Per-group settings (admins only): `/setgain <pct>`, `/settings` (HIGHLIGHT vs STRICT mode, digests on/off, auto-pin) and `/pin on|off`.
+Per-group settings (admins only): `/set <pct>` (alias of `/setgain <pct>`, e.g. `/set 20`, `/set 20 strict`, `/set off`, or bare `/set` for interactive preset buttons), `/settings` (HIGHLIGHT vs STRICT mode, digests on/off, auto-pin) and `/pin on|off`.
 - **HIGHLIGHT**: everything is posted; IPOs with GMP ≥ threshold get 🔥.
-- **STRICT**: IPOs below the threshold (or with unknown GMP) are not posted.
+- **STRICT**: IPOs below the threshold (or with unknown GMP) are hidden from alerts, digests, and group list commands (`/open`, `/upcoming`, `/gmp`, `/closed`).
 
 Commands for everyone: `/open`, `/upcoming`, `/gmp`, `/closed`, `/help`, `/start`.
 
@@ -56,7 +56,56 @@ tests/                  Vitest unit and end-to-end tests with fixtures
 
 ---
 
-## Deployment checklist
+## VPS deployment (recommended)
+
+The VPS server (`src/server.ts`) runs the bot 24/7 with an internal 15-minute cron scheduler and health/tick HTTP endpoints. By default it uses `BOT_MODE=polling`, which requires **no domain or SSL certificate** and automatically clears any old paused Vercel webhook so group commands immediately arrive at your VPS.
+
+### Option A — Docker Compose (fastest)
+Includes PostgreSQL 16 + automatic `prisma db push` on startup.
+
+```bash
+git clone <your-repo-url> ipo_tele && cd ipo_tele
+cp .env.example .env
+# Fill in BOT_TOKEN, CRON_SECRET, TELEGRAM_WEBHOOK_SECRET.
+# Leave DATABASE_URL / DIRECT_URL commented out to use the bundled Postgres container,
+# OR keep your existing Neon/Supabase URLs to preserve historical data.
+docker compose up -d --build
+docker compose logs -f bot
+curl http://127.0.0.1:3000/api/health
+```
+
+### Option B — Ubuntu/Debian VPS (Node.js 20+ with PM2 or systemd)
+```bash
+git clone <your-repo-url> ipo_tele && cd ipo_tele
+cp .env.example .env          # set BOT_TOKEN, CRON_SECRET, DATABASE_URL (DIRECT_URL optional)
+npm ci
+npm run build:vps
+npx prisma db push
+npm run tick                  # optional: verify live scrape + DB write once
+```
+
+**With PM2:**
+```bash
+npm install -g pm2
+pm2 start ecosystem.config.cjs
+pm2 save
+pm2 startup
+```
+
+**With systemd:**
+```bash
+sudo cp deploy/ipo-tele.service /etc/systemd/system/ipo-tele.service
+# Edit WorkingDirectory / EnvironmentFile / ExecStart if your path differs from /opt/ipo_tele
+sudo systemctl daemon-reload
+sudo systemctl enable --now ipo-tele
+sudo journalctl -u ipo-tele -f
+```
+
+**Switching to webhook mode on VPS (optional):** set `BOT_MODE=webhook`, `PUBLIC_URL=https://ipo.yourdomain.com`, and `TELEGRAM_WEBHOOK_SECRET=<secret>`, and reverse-proxy HTTPS traffic to `http://127.0.0.1:3000`.
+
+---
+
+## Vercel deployment checklist (alternative)
 
 ### 0. Prerequisites
 - Node.js 20+ and npm, a GitHub (or GitLab/Bitbucket) account, and a free Vercel account.
@@ -160,11 +209,17 @@ curl -H "Authorization: Bearer $CRON_SECRET" https://<your-app>.vercel.app/api/c
 | Variable | Required | Purpose |
 |---|---|---|
 | `BOT_TOKEN` | ✅ | Telegram bot token |
-| `TELEGRAM_WEBHOOK_SECRET` | ✅ | Webhook secret header value |
+| `TELEGRAM_WEBHOOK_SECRET` | Webhook | Webhook secret header value |
 | `CRON_SECRET` | ✅ | Bearer token for `/api/cron/tick` |
-| `DATABASE_URL` | ✅ | Pooled Postgres URL (runtime) |
-| `DIRECT_URL` | ✅ | Direct Postgres URL (`prisma db push`/`migrate`) |
+| `DATABASE_URL` | ✅ | Pooled Postgres URL (Vercel) or direct Postgres URL (VPS) |
+| `DIRECT_URL` | Vercel | Direct Postgres URL for `prisma db push`/`migrate` (defaults to `DATABASE_URL` on VPS) |
+| `BOT_MODE` | VPS | `polling` (default, clears old webhook) or `webhook` |
+| `PORT` / `HOST` | VPS | HTTP bind address (default `3000` / `0.0.0.0`) |
+| `CRON_INTERVAL_MINUTES` | VPS | Internal scheduler interval (default `15`; `0` disables) |
+| `RUN_TICK_ON_STARTUP` | VPS | Run one tick 2s after boot (default `true`) |
+| `AUTO_SET_WEBHOOK` | VPS | In webhook mode, register `PUBLIC_URL/api/webhook` on boot (default `true`) |
+| `AUTO_MIGRATE` | Docker | Run `prisma db push` on container start (default `true`) |
 | `BOT_USERNAME` | – | Bot username for deep links (default: from `getMe`) |
-| `PUBLIC_URL` | – | Deployment URL for `set-webhook` |
+| `PUBLIC_URL` | – | Deployment URL for `set-webhook` / auto-webhook |
 | `GMP_SOURCE_URL`, `SUBSCRIPTION_SOURCE_URL` | – | Override the data pages |
-| `DETAIL_FETCH_LIMIT` | – | Max detail pages per tick (default 3) |
+| `DETAIL_FETCH_LIMIT` | – | Max detail pages per tick (default `3` Vercel / `5` VPS) |

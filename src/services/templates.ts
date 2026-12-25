@@ -245,15 +245,30 @@ export function reminderDm(ipo: IpoView, now: Date): string {
 
 // ── Command list views ──────────────────────────────────────────────────────
 
-export function openList(entries: CardEntry[], now: Date): string {
-  if (!entries.length) return '🟢 <b>Open Mainboard IPOs</b>\n\nNo Mainboard IPO is open right now. Try /upcoming.';
+function strictHiddenNote(hiddenByStrict: number, minGainPct: number): string {
+  if (hiddenByStrict <= 0) return '';
+  return `\n<i>(${hiddenByStrict} IPO${hiddenByStrict === 1 ? '' : 's'} below ${minGainPct}% GMP hidden — STRICT mode)</i>`;
+}
+
+export function openList(entries: CardEntry[], now: Date, hiddenByStrict = 0, minGainPct = 0): string {
+  if (!entries.length) {
+    if (hiddenByStrict > 0) {
+      return `🟢 <b>Open Mainboard IPOs</b>\n\nNo open Mainboard IPOs meet this group's <b>${minGainPct}%</b> GMP filter (${hiddenByStrict} hidden in STRICT mode).`;
+    }
+    return '🟢 <b>Open Mainboard IPOs</b>\n\nNo Mainboard IPO is open right now. Try /upcoming.';
+  }
   return truncateMessage(
-    `🟢 <b>Open Mainboard IPOs</b> (${entries.length})\n\n${entries.map((e) => ipoCard(e, now)).join('\n\n')}\n\n${DISCLAIMER}`,
+    `🟢 <b>Open Mainboard IPOs</b> (${entries.length})\n\n${entries.map((e) => ipoCard(e, now)).join('\n\n')}${strictHiddenNote(hiddenByStrict, minGainPct)}\n\n${DISCLAIMER}`,
   );
 }
 
-export function upcomingList(entries: CardEntry[], now: Date): string {
-  if (!entries.length) return '🗓 <b>Upcoming Mainboard IPOs</b>\n\nNo upcoming Mainboard IPOs announced yet.';
+export function upcomingList(entries: CardEntry[], now: Date, hiddenByStrict = 0, minGainPct = 0): string {
+  if (!entries.length) {
+    if (hiddenByStrict > 0) {
+      return `🗓 <b>Upcoming Mainboard IPOs</b>\n\nNo upcoming Mainboard IPOs meet this group's <b>${minGainPct}%</b> GMP filter (${hiddenByStrict} hidden in STRICT mode).`;
+    }
+    return '🗓 <b>Upcoming Mainboard IPOs</b>\n\nNo upcoming Mainboard IPOs announced yet.';
+  }
   const items = entries.map(({ ipo, highlight }) =>
     [
       ipoTitle(ipo, highlight),
@@ -263,12 +278,19 @@ export function upcomingList(entries: CardEntry[], now: Date): string {
       `   ${closeHeadline(ipo, now)}`,
     ].join('\n'),
   );
-  return truncateMessage(`🗓 <b>Upcoming Mainboard IPOs</b> (${entries.length})\n\n${items.join('\n\n')}`);
+  return truncateMessage(
+    `🗓 <b>Upcoming Mainboard IPOs</b> (${entries.length})\n\n${items.join('\n\n')}${strictHiddenNote(hiddenByStrict, minGainPct)}`,
+  );
 }
 
-export function gmpLeaderboard(entries: CardEntry[]): string {
+export function gmpLeaderboard(entries: CardEntry[], hiddenByStrict = 0, minGainPct = 0): string {
   const ranked = [...entries].sort((a, b) => (b.ipo.gmpPercentage ?? -Infinity) - (a.ipo.gmpPercentage ?? -Infinity));
-  if (!ranked.length) return '🏆 <b>GMP Leaderboard</b>\n\nNo open or upcoming Mainboard IPOs right now.';
+  if (!ranked.length) {
+    if (hiddenByStrict > 0) {
+      return `🏆 <b>GMP Leaderboard</b>\n\nNo open or upcoming Mainboard IPOs meet this group's <b>${minGainPct}%</b> GMP filter (${hiddenByStrict} hidden in STRICT mode).`;
+    }
+    return '🏆 <b>GMP Leaderboard</b>\n\nNo open or upcoming Mainboard IPOs right now.';
+  }
   const medals = ['🥇', '🥈', '🥉'];
   const rows = ranked.map(({ ipo, highlight }, i) => {
     const rank = medals[i] ?? `${i + 1}.`;
@@ -276,11 +298,18 @@ export function gmpLeaderboard(entries: CardEntry[]): string {
     const close = ipo.closeDate ? ` · closes <b>${formatIstDate(ipo.closeDate)}</b>` : '';
     return `${rank} ${ipoTitle(ipo, highlight)} ${status}\n     <b>${formatPct(ipo.gmpPercentage)}</b> · ${formatRupees(ipo.gmpAmount)} · ${formatRupees(ipo.estimatedLotProfit, 0)}/lot${close}`;
   });
-  return truncateMessage(`🏆 <b>GMP Leaderboard</b> (Mainboard, est. listing gain)\n\n${rows.join('\n\n')}\n\n🟢 open · 🗓 upcoming\n${DISCLAIMER}`);
+  return truncateMessage(
+    `🏆 <b>GMP Leaderboard</b> (Mainboard, est. listing gain)\n\n${rows.join('\n\n')}\n\n🟢 open · 🗓 upcoming${strictHiddenNote(hiddenByStrict, minGainPct)}\n${DISCLAIMER}`,
+  );
 }
 
-export function closedList(entries: CardEntry[]): string {
-  if (!entries.length) return '🔒 <b>Recently closed</b>\n\nNo recently closed Mainboard IPOs.';
+export function closedList(entries: CardEntry[], hiddenByStrict = 0, minGainPct = 0): string {
+  if (!entries.length) {
+    if (hiddenByStrict > 0) {
+      return `🔒 <b>Recently closed</b>\n\nNo recently closed Mainboard IPOs meet this group's <b>${minGainPct}%</b> GMP filter (${hiddenByStrict} hidden in STRICT mode).`;
+    }
+    return '🔒 <b>Recently closed</b>\n\nNo recently closed Mainboard IPOs.';
+  }
   const rows = entries.map(({ ipo, highlight }) => {
     const stage =
       ipo.status === 'LISTED'
@@ -297,7 +326,9 @@ export function closedList(entries: CardEntry[]): string {
     ];
     return lines.join('\n');
   });
-  return truncateMessage(`🔒 <b>Recently closed Mainboard IPOs</b>\n\n${rows.join('\n\n')}`);
+  return truncateMessage(
+    `🔒 <b>Recently closed Mainboard IPOs</b>\n\n${rows.join('\n\n')}${strictHiddenNote(hiddenByStrict, minGainPct)}`,
+  );
 }
 
 // ── Static texts ─────────────────────────────────────────────────────────────
@@ -313,7 +344,7 @@ export function welcomeCard(botUsername: string | null): string {
     '• 📬 Allotment links and 🔔 listing-day results',
     '',
     '<b>Admins, set me up:</b>',
-    '• <code>/setgain 15</code> — only highlight IPOs with GMP ≥ 15%',
+    '• <code>/set 15</code> (or <code>/setgain 15</code>) — GMP % threshold (e.g. <code>/set 20 strict</code>)',
     '• /settings — strict/highlight mode, digests, auto-pin',
     '',
     'Try /open, /upcoming, /gmp or /closed.',
@@ -332,6 +363,7 @@ export function helpText(): string {
     '/upcoming — IPOs opening soon',
     '/gmp — leaderboard ranked by GMP %',
     '/closed — recently closed, allotment &amp; listing',
+    '/set &lt;pct&gt; — <i>(admin)</i> alias of /setgain (e.g. <code>/set 20 strict</code>, <code>/set off</code>)',
     '/setgain &lt;pct&gt; — <i>(admin)</i> minimum GMP % threshold',
     '/settings — <i>(admin)</i> mode, digests, auto-pin',
     '/help — this message',

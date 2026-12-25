@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { claimAlert, releaseAlert, type AlertKey } from '../src/repo/alerts';
 import { claimReminder, createReminder, REMINDER_LEAD_MS } from '../src/repo/reminders';
-import { registerGroup } from '../src/repo/groups';
+import { getOrCreateGroup, migrateGroup, registerGroup } from '../src/repo/groups';
+import { createFakeDb } from './helpers/fake-db';
 
 /** Minimal in-memory stand-in for the alert_logs unique index. */
 function fakeAlertDb() {
@@ -97,5 +98,60 @@ describe('registerGroup', () => {
     const arg = upsert.mock.calls[0]![0];
     expect(arg.update).toEqual({ title: 'Traders', isActive: true });
     expect(arg.update).not.toHaveProperty('minGainPct');
+  });
+});
+
+describe('getOrCreateGroup & migrateGroup', () => {
+  it('re-activates a previously deactivated group on command', async () => {
+    const db = createFakeDb();
+    await db.group.create({ data: { chatId: -100n, title: 'Old', isActive: false, minGainPct: 15 } });
+    const g = await getOrCreateGroup(db as never, -100n, 'New Title');
+    expect(g.isActive).toBe(true);
+    expect(g.minGainPct).toBe(15);
+    expect(g.title).toBe('New Title');
+  });
+
+  it('preserves settings and copies alert logs even when new supergroup row already exists with defaults', async () => {
+    const db = createFakeDb();
+    await db.group.create({
+      data: {
+        chatId: -5465n,
+        title: 'IPO_Reminder',
+        minGainPct: 20,
+        filterMode: 'STRICT',
+        dailyDigestEnabled: false,
+        autoPinActive: true,
+        isActive: true,
+      },
+    });
+    // Simulate Telegram sending my_chat_member on the new supergroup ID before migrate_to_chat_id.
+    await registerGroup(db as never, -1006046n, 'IPO_Reminder');
+    await db.alertLog.create({
+      data: { chatId: -5465n, ipoId: 'abc-1', alertType: 'IPO_OPEN', dateBucket: 'once', messageId: 10 },
+    });
+
+    await migrateGroup(db as never, -5465n, -1006046n);
+
+    const oldRow = await db.group.findUnique({ where: { chatId: -5465n } });
+    const newRow = await db.group.findUnique({ where: { chatId: -1006046n } });
+    expect(oldRow!.isActive).toBe(false);
+    expect(newRow).toMatchObject({
+      isActive: true,
+      minGainPct: 20,
+      filterMode: 'STRICT',
+      dailyDigestEnabled: false,
+      autoPinActive: true,
+    });
+    const migratedAlert = await db.alertLog.findUnique({
+      where: {
+        chatId_ipoId_alertType_dateBucket: {
+          chatId: -1006046n,
+          ipoId: 'abc-1',
+          alertType: 'IPO_OPEN',
+          dateBucket: 'once',
+        },
+      },
+    });
+    expect(migratedAlert).not.toBeNull();
   });
 });

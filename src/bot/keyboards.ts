@@ -52,6 +52,26 @@ export function allotmentKeyboard(url: string | null): InlineKeyboard | undefine
   return url ? new InlineKeyboard().url('📬 Check allotment', url) : undefined;
 }
 
+const GAIN_PRESET_ROWS: readonly (readonly number[])[] = [
+  [0, 10, 15],
+  [20, 30, 50],
+];
+const GAIN_PRESETS = GAIN_PRESET_ROWS.flat();
+
+function appendGainPresetRows(kb: InlineKeyboard, minGainPct: number): InlineKeyboard {
+  for (const row of GAIN_PRESET_ROWS) {
+    for (const pct of row) {
+      const label = pct === 0 ? 'Off' : `${pct}%`;
+      kb.text(minGainPct === pct ? `• ${label} •` : label, cb.settings(`g:${pct}`));
+    }
+    kb.row();
+  }
+  if (minGainPct > 0 && !GAIN_PRESETS.includes(minGainPct)) {
+    kb.text(`• Custom: ${minGainPct}% •`, cb.settings(`g:${Math.round(minGainPct)}`)).row();
+  }
+  return kb;
+}
+
 export function settingsKeyboard(group: {
   minGainPct: number;
   filterMode: string;
@@ -64,11 +84,26 @@ export function settingsKeyboard(group: {
     .text(`📰 Digests: ${group.dailyDigestEnabled ? 'ON ✅' : 'OFF ❌'}`, cb.settings('digest'))
     .text(`📌 Auto-pin: ${group.autoPinActive ? 'ON ✅' : 'OFF ❌'}`, cb.settings('pin'))
     .row();
-  for (const pct of [0, 10, 20, 30, 50]) {
-    const label = pct === 0 ? 'Off' : `${pct}%`;
-    kb.text(group.minGainPct === pct ? `• ${label} •` : label, cb.settings(`g:${pct}`));
-  }
-  return kb.row().text('✅ Done', cb.settings('done'));
+  return appendGainPresetRows(kb, group.minGainPct).text('✅ Done', cb.settings('done'));
+}
+
+/** Interactive preset keyboard shown when an admin sends `/set` or `/setgain` without an argument. */
+export function gainQuickKeyboard(group: { minGainPct: number; filterMode: string }): InlineKeyboard {
+  const kb = appendGainPresetRows(new InlineKeyboard(), group.minGainPct);
+  return kb
+    .text(`🧭 Mode: ${group.filterMode === 'STRICT' ? 'STRICT' : 'HIGHLIGHT'} ⇄`, cb.settings('mode'))
+    .row()
+    .text('✅ Done', cb.settings('done'));
+}
+
+/** One-tap mode toggle shown after updating the minimum GMP threshold. */
+export function gainModeToggleKeyboard(group: { minGainPct: number; filterMode: string }): InlineKeyboard | undefined {
+  if (!(group.minGainPct > 0)) return undefined;
+  const label =
+    group.filterMode === 'STRICT'
+      ? `🧭 Switch to HIGHLIGHT (show all, 🔥 ≥ ${group.minGainPct}%)`
+      : `🧭 Switch to STRICT (hide < ${group.minGainPct}%)`;
+  return new InlineKeyboard().text(label, cb.settings('mode'));
 }
 
 export function deepLink(botUsername: string, payload: string): string {

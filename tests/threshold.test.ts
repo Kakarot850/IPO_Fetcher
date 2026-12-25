@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { evaluateThreshold, parseGainInput } from '../src/services/threshold';
+import { evaluateThreshold, parseGainCommand, parseGainInput } from '../src/services/threshold';
 import { computeDerivedMetrics, computeListingGainPct, deriveStatus } from '../src/services/metrics';
 import { fromIst } from '../src/services/time';
 
@@ -34,7 +34,29 @@ describe('parseGainInput', () => {
     [' 0 ', 0],
   ])('parses %s', (raw, expected) => expect(parseGainInput(raw)).toBe(expected));
 
-  it.each([undefined, '', 'abc', '-5', '1e3', '5000'])('rejects %s', (raw) => expect(parseGainInput(raw)).toBeNull());
+  it.each([undefined, '', 'abc', '-5', '1e3', '5000', '₹50', 'rs 20'])('rejects %s', (raw) =>
+    expect(parseGainInput(raw)).toBeNull(),
+  );
+});
+
+describe('parseGainCommand', () => {
+  it('parses flexible formats and optional mode', () => {
+    expect(parseGainCommand('25')).toEqual({ minGainPct: 25 });
+    expect(parseGainCommand('25%')).toEqual({ minGainPct: 25 });
+    expect(parseGainCommand('+20%')).toEqual({ minGainPct: 20 });
+    expect(parseGainCommand('>= 15%')).toEqual({ minGainPct: 15 });
+    expect(parseGainCommand('gmp 20%')).toEqual({ minGainPct: 20 });
+    expect(parseGainCommand('25 strict')).toEqual({ minGainPct: 25, filterMode: 'STRICT' });
+    expect(parseGainCommand('15 highlight')).toEqual({ minGainPct: 15, filterMode: 'HIGHLIGHT' });
+    expect(parseGainCommand('off')).toEqual({ minGainPct: 0 });
+    expect(parseGainCommand('reset')).toEqual({ minGainPct: 0 });
+    expect(parseGainCommand('gmp off')).toEqual({ minGainPct: 0 });
+  });
+
+  it.each([undefined, '', '₹50', 'Rs 100', 'inr 20', '-5', '5000', '20 invalid'])(
+    'rejects %s',
+    (raw) => expect(parseGainCommand(raw)).toBeNull(),
+  );
 });
 
 describe('computeDerivedMetrics', () => {
