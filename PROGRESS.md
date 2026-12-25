@@ -57,3 +57,8 @@
 - [x] Add `/set` & `/setgmp` aliases, case-insensitive command normalization, flexible `parseGainCommand`, interactive preset buttons on bare `/set`/`/setgain`, mode toggle button, and `STRICT` filtering across `/open`, `/upcoming`, `/gmp`, `/closed`
 - [x] Add VPS server (`src/server.ts`), CLI tick runner (`scripts/run-tick.ts`), `tsconfig.build.json`, `Dockerfile`, `docker-compose.yml`, `ecosystem.config.cjs`, `deploy/ipo-tele.service`, and VPS deployment docs
 - [x] Expand unit/integration tests and verify typecheck, tests, VPS build, Prisma schema, and live read-only scrape
+
+## Phase 7: GitHub Actions CI/CD Pipeline for VPS
+- [x] Add `.github/workflows/ci-cd.yml` (`ci` job: Prisma validate, typecheck, Vitest, VPS bundle check, Docker build; `deploy` job: serialized SSH deploy to VPS on `main` pushes & manual dispatch, graceful skip before secrets are added)
+- [x] Add `scripts/vps-deploy.sh` supporting auto-detected `docker`, `pm2`, and `systemd` runtimes with post-deploy `/api/health` polling and automatic failure log dump
+- [x] Document CI/CD architecture, one-time VPS bootstrap, SSH deploy key generation, and GitHub Actions secrets in `README.md`

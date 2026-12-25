@@ -105,6 +105,59 @@ sudo journalctl -u ipo-tele -f
 
 ---
 
+## CI/CD Pipeline (GitHub Actions → VPS)
+
+`.github/workflows/ci-cd.yml` runs a two-stage pipeline on GitHub Actions:
+
+```
+Push / PR to main ──▶ [1. CI: Prisma validate → tsc → Vitest → VPS build → Docker build]
+                            │
+                            ▼ (only on push to main / manual dispatch, after CI passes)
+                      [2. CD: SSH into VPS → git reset to exact SHA → rebuild/restart → /api/health gate]
+```
+
+- **App secrets stay on the VPS:** `BOT_TOKEN`, `DATABASE_URL`, and `CRON_SECRET` live only in `/opt/ipo_tele/.env` on your VPS — GitHub only holds an SSH deploy key.
+- **Safe before VPS setup:** Until you add the GitHub SSH secrets, the `deploy` job automatically skips cleanly with a notice so CI stays green.
+- **Concurrency & healthcheck gate:** Simultaneous pushes queue safely (`cancel-in-progress: false`), and every deploy polls `http://127.0.0.1:3000/api/health` for `"ok":true` (dumping container/PM2/systemd logs and failing the workflow if unhealthy).
+
+### One-time CI/CD setup (3 minutes)
+
+1. **Bootstrap the folder once on your VPS** (example using `/opt/ipo_tele`):
+   ```bash
+   sudo mkdir -p /opt/ipo_tele && sudo chown "$USER:$USER" /opt/ipo_tele
+   git clone https://github.com/Kakarot850/IPO_Fetcher.git /opt/ipo_tele
+   cd /opt/ipo_tele
+   cp .env.example .env
+   nano .env                     # set BOT_TOKEN, CRON_SECRET (and DATABASE_URL if not using bundled Docker Postgres)
+   docker compose up -d --build  # (or start once with PM2 / systemd)
+   ```
+
+2. **Create a dedicated SSH deploy key for GitHub Actions** (run on your VPS):
+   ```bash
+   ssh-keygen -t ed25519 -C "github-actions-ipo-tele" -f ~/.ssh/ipo_tele_deploy -N ""
+   cat ~/.ssh/ipo_tele_deploy.pub >> ~/.ssh/authorized_keys
+   chmod 600 ~/.ssh/authorized_keys
+   cat ~/.ssh/ipo_tele_deploy    # copy this private key for GitHub Secrets below, then rm ~/.ssh/ipo_tele_deploy
+   ```
+
+3. **Add Repository Secrets on GitHub** (**Settings → Secrets and variables → Actions → New repository secret**):
+
+   | Secret | Required | Value |
+   |---|---|---|
+   | `VPS_HOST` | ✅ | Your VPS public IP or hostname (e.g. `203.0.113.10`) |
+   | `VPS_USER` | ✅ | SSH username on the VPS (e.g. `ubuntu` or `root`; must be in the `docker` group if using Docker) |
+   | `VPS_SSH_KEY` | ✅ | Full contents of `~/.ssh/ipo_tele_deploy` private key |
+   | `VPS_PORT` | – | SSH port if not `22` |
+   | `VPS_APP_DIR` | – | Path on VPS if not `/opt/ipo_tele` |
+   | `VPS_DEPLOY_MODE` | – | `auto` (default — detects Docker Compose, PM2, or systemd), `docker`, `pm2`, or `systemd` |
+   | `VPS_KNOWN_HOSTS` | – | Optional pinned `ssh-keyscan` line for strict host key verification |
+
+   *(Note: if deploying via `systemd` as a non-root user, allow passwordless restart with `echo "$USER ALL=(ALL) NOPASSWD: /bin/systemctl restart ipo-tele" | sudo tee /etc/sudoers.d/ipo-tele`.)*
+
+4. Trigger **Actions → CI/CD → Run workflow** (or push any commit to `main`) to watch it test, deploy, and verify `/api/health`.
+
+---
+
 ## Vercel deployment checklist (alternative)
 
 ### 0. Prerequisites
