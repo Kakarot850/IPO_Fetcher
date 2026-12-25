@@ -14,4 +14,5 @@ export function getDb(): PrismaClient {
   return globalForPrisma.__prisma;
 }
 
+
 export type Db = PrismaClient;
